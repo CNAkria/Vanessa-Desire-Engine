@@ -5198,6 +5198,22 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     border-top-color: rgba(0, 0, 0, 0.15) !important;
 }
 
+/* Mobile swipe-arrow clearance & 6-tab panel bar safety (<= 600px, e.g. mobilyze-lite-moonlit on 394px K80 Pro) */
+@media (max-width: 600px) {
+    .mes .sw-void-core-dock {
+        margin-bottom: 26px !important;
+    }
+    #lilith-panel-cn .lilith-tabs {
+        overflow-x: hidden;
+    }
+    #lilith-panel-cn .lilith-tab {
+        padding-left: 3px;
+        padding-right: 3px;
+        font-size: 11px;
+        white-space: nowrap;
+    }
+}
+
 /* Compact 4-Capsule Phone Fit (<= 430px, e.g. Redmi K80 Pro 394px & 360px) */
 @media (max-width: 430px) {
     .sw-void-core-dock[data-tab-count="4"] .sw-vc-header {

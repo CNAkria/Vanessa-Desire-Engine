@@ -15,18 +15,51 @@ const pendingFlushResolvers = new Map(); // bookName -> Array<resolve>
 let detectedBookName = '';
 let verifiedBookLoaded = false;
 
-const PREFERRED_NAME_HINTS = [
-    ...(Array.isArray(V10_4_META?.worldbookNames) ? V10_4_META.worldbookNames : []),
-    'NSFW世界书',
-    '色情指导世界书',
-    '五骨架',
-    '欲望引擎',
-];
+export const BOOK_NAME_SCORE_RULES = Object.freeze([
+    { re: /终极五骨架重构版_v10|NSFW世界书_终极五骨架/i, score: 100 },
+    { re: /色情指导世界书_通用全量版_v10/i, score: 95 },
+    { re: /(?:NSFW世界书|色情指导世界书|五骨架|欲望引擎)/i, score: 80 },
+    { re: /(?:色情指导|色情总库|🔞.*(?:色情|指导|总库)|\bNSFW\b)/i, score: 55 },
+]);
+
+export function scoreDesireWorldbookName(rawName) {
+    const raw = String(rawName || '').trim();
+    const norm = normalizeBookName(raw);
+    if (!raw && !norm) return 0;
+    const metaNames = Array.isArray(V10_4_META?.worldbookNames) ? V10_4_META.worldbookNames : [];
+    for (const mn of metaNames) {
+        const lowerM = String(mn || '').toLowerCase();
+        if (lowerM && (raw.toLowerCase().includes(lowerM) || norm.toLowerCase().includes(lowerM))) {
+            return 100;
+        }
+    }
+    let best = 0;
+    for (const rule of BOOK_NAME_SCORE_RULES) {
+        if (rule.re.test(raw) || rule.re.test(norm)) {
+            if (rule.score > best) best = rule.score;
+        }
+    }
+    return best;
+}
 
 export function isV10DesireWorldbookName(rawName) {
-    const norm = normalizeBookName(String(rawName || '')).toLowerCase();
-    if (!norm) return false;
-    return PREFERRED_NAME_HINTS.some(h => norm.includes(String(h).toLowerCase()));
+    return scoreDesireWorldbookName(rawName) > 0;
+}
+
+/**
+ * Structural fingerprint check for V10 NSFW worldbook: requires UID 0, UID 9397, and > 500 entries
+ * so renamed books like "[A1221_4]🔞 Sigea — 色情指导总库" auto-bind accurately without matching ordinary lorebooks.
+ */
+export function isLikelyV10Book(data) {
+    if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+        return false;
+    }
+    const entries = data.entries;
+    const keys = Object.keys(entries);
+    if (keys.length <= 500) return false;
+    const hasUid0 = Boolean(findRawEntryRecord(entries, 0));
+    const hasUid9397 = Boolean(findRawEntryRecord(entries, 9397));
+    return hasUid0 && hasUid9397;
 }
 
 function getActiveWorldbookCandidates() {
@@ -179,24 +212,34 @@ export async function detectAndBindDesireWorldbook({ forceRefresh = false } = {}
     if (manual) {
         const exact = allBooks.find(n => n === manual || normalizeBookName(n) === normalizeBookName(manual));
         detectedBookName = exact || manual;
-    } else {
-        const activeCandidates = getActiveWorldbookCandidates();
-        const activeMatch = activeCandidates.find(n => isV10DesireWorldbookName(n));
-        const globalMatch = allBooks.find(n => isV10DesireWorldbookName(n));
-        detectedBookName = activeMatch || globalMatch || '';
-    }
-
-    if (!detectedBookName) {
-        verifiedBookLoaded = false;
+        const data = await fetchDesireWorldbook(detectedBookName, { forceRefresh });
+        verifiedBookLoaded = Boolean(data && data.entries);
         return getDesireWorldbookStatus();
     }
 
-    const data = await fetchDesireWorldbook(detectedBookName, { forceRefresh });
-    if (data && data.entries) {
-        verifiedBookLoaded = true;
-    } else {
-        verifiedBookLoaded = false;
+    const activeSet = new Set(getActiveWorldbookCandidates());
+    const pool = [...new Set([...activeSet, ...allBooks])];
+    const ranked = pool
+        .map(name => ({
+            name,
+            score: scoreDesireWorldbookName(name) + (activeSet.has(name) ? 20 : 0),
+            baseScore: scoreDesireWorldbookName(name),
+        }))
+        .filter(item => item.baseScore > 0)
+        .sort((a, b) => b.score - a.score);
+
+    detectedBookName = '';
+    verifiedBookLoaded = false;
+
+    for (const cand of ranked) {
+        const data = await fetchDesireWorldbook(cand.name, { forceRefresh });
+        if (isLikelyV10Book(data)) {
+            detectedBookName = cand.name;
+            verifiedBookLoaded = true;
+            break;
+        }
     }
+
     return getDesireWorldbookStatus();
 }
 

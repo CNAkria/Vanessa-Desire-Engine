@@ -644,6 +644,77 @@ await runGate(10, '只读边界校验：原版 Sigea-world 仓库零改动', () 
     assert.equal(swStatus, '', `Sigea-world MUST remain untouched, found:\n${swStatus}`);
 });
 
+// Gate 11: Real-Device K80 Pro 394x853 Polish Assertions (Header 🦋 + 6 tabs, 26px swipe clearance, renamed worldbook score+fingerprint, legacy Sigea-world preemption)
+await runGate(11, '真机 394×853 四项专项收口校验 (顶栏🦋防裁切 / 26px翻页避让 / 重命名总库识别 / 旧版零冲突接管)', async () => {
+    // 11a. Header 🦋 shortcut button & clean 6-tab bar in ui_manager.js
+    const uiSrc = fs.readFileSync(path.join(rootDir, 'modules', 'ui_manager.js'), 'utf8');
+    assert.ok(uiSrc.includes('id="vde-panel-desire-btn"') && uiSrc.includes('title="打开梵妮莎欲望引擎总控台"'), 'Panel header must mount #vde-panel-desire-btn');
+    assert.equal(uiSrc.includes('data-target="desire-modal"'), false, '7th horizontal tab must be removed so 6 tabs never clip at 394px');
+
+    // 11b. 26px bottom swipe-arrow clearance rule in style.css
+    const cssText = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+    assert.match(cssText, /@media\s*\(max-width:\s*600px\)[\s\S]*?\.mes\s+\.sw-void-core-dock[\s\S]*?margin-bottom:\s*26px/, 'Mobile CSS must add >=26px bottom clearance for < 2/2 > swipe arrows');
+
+    // 11c. Renamed worldbook "[A1221_4]🔞 Sigea — 色情指导总库" score 55 + isLikelyV10Book(UID 0 + UID 9397 + >500 entries) vs normal lorebook rejection
+    const renamedBook = '[A1221_4]🔞 Sigea — 色情指导总库';
+    const ordinaryLore = '[A1221_1] Sigea — 世界观与地理设定';
+    const decoySmallBook = '[A1221_9] 色情指导笔记（仅20条）';
+    assert.equal(wbBridgeMod.scoreDesireWorldbookName(renamedBook), 55);
+    assert.equal(wbBridgeMod.scoreDesireWorldbookName(ordinaryLore), 0);
+
+    const bigV10Entries = { '0': { uid: 0, disable: false }, '9397': { uid: 9397, disable: true } };
+    for (let i = 1; i <= 520; i++) {
+        bigV10Entries[String(1000 + i)] = { uid: 1000 + i, disable: false };
+    }
+    const smallDecoyEntries = { '0': { uid: 0, disable: false }, '9397': { uid: 9397, disable: true } };
+    assert.equal(wbBridgeMod.isLikelyV10Book({ entries: bigV10Entries }), true);
+    assert.equal(wbBridgeMod.isLikelyV10Book({ entries: smallDecoyEntries }), false);
+
+    const prevFetch = globalThis.fetch;
+    const prevWorlds = stContext.worldNames;
+    const prevBound = engineMod.getDesireState().boundWorldbookName;
+    stContext.worldNames = [ordinaryLore, decoySmallBook, renamedBook];
+    stContext.characters[0].data.extensions.world = '';
+    engineMod.getDesireState().boundWorldbookName = '';
+    globalThis.fetch = async (url, init) => {
+        if (url === '/api/worldinfo/get') {
+            const { name } = JSON.parse(init?.body || '{}');
+            if (name === decoySmallBook) return { ok: true, json: async () => ({ entries: smallDecoyEntries }) };
+            if (name === renamedBook) return { ok: true, json: async () => ({ entries: bigV10Entries }) };
+        }
+        return { ok: false, status: 404 };
+    };
+    try {
+        wbBridgeMod.clearDesireWorldbookCache();
+        const st = await wbBridgeMod.detectAndBindDesireWorldbook({ forceRefresh: true });
+        assert.equal(st.linked, true, 'Renamed V10 worldbook must auto-bind via score 55 + fingerprint check');
+        assert.equal(st.bookName, renamedBook, 'Must bind renamed V10 book while skipping small decoy & ordinary lorebook');
+    } finally {
+        globalThis.fetch = prevFetch;
+        stContext.worldNames = prevWorlds;
+        stContext.characters[0].data.extensions.world = 'NSFW世界书_终极五骨架重构版_v10';
+        engineMod.getDesireState().boundWorldbookName = prevBound;
+    }
+
+    // 11d. Zero-conflict superset preemption of earlier-loaded legacy Sigea-world
+    let legacyCleaned = false;
+    const prevSw = globalThis.window.SigeaWorld;
+    const prevInitFlag = globalThis.window.__SIGEA_WORLD_INITIALIZED__;
+    globalThis.window.__SIGEA_WORLD_INITIALIZED__ = false;
+    globalThis.window.SigeaWorld = {
+        clean() {
+            legacyCleaned = true;
+            delete globalThis.window.SigeaWorld;
+        },
+    };
+    const didPreempt = indexMod.preemptLegacySigeaWorld();
+    assert.equal(didPreempt, true, 'preemptLegacySigeaWorld must detect and clean legacy SigeaWorld');
+    assert.equal(legacyCleaned, true, 'Legacy SigeaWorld.clean() must have been called');
+    assert.equal(globalThis.window.__SIGEA_WORLD_INITIALIZED__, true, 'Must claim __SIGEA_WORLD_INITIALIZED__ synchronously');
+    globalThis.window.SigeaWorld = prevSw;
+    globalThis.window.__SIGEA_WORLD_INITIALIZED__ = prevInitFlag;
+});
+
 const failed = results.filter(r => !r.ok);
 console.log(`\n=== Vanessa Desire Engine v1.1.1 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
 if (failed.length > 0) process.exit(1);

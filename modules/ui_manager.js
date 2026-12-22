@@ -1016,7 +1016,8 @@ export const UIManager = {
                         <div class="stat-row" style="color:#ff0055">好感 <span id="favor-val">${userState.favorability}</span></div>
                         <div class="stat-row" style="color:#00e5ff">理智 <span id="sanity-val">${userState.sanity}</span></div>
                     </div>
-                    <span id="lilith-panel-close-btn" title="关闭面板" style="cursor:pointer; font-size:18px; padding:4px 2px 4px 6px; display:inline-block; color:#ff5577; font-weight:bold;">✕</span>
+                    <span id="vde-panel-desire-btn" role="button" tabindex="0" title="打开梵妮莎欲望引擎总控台" style="cursor:pointer; font-size:17px; padding:4px 3px; display:inline-block; line-height:1;">🦋</span>
+                    <span id="lilith-panel-close-btn" title="关闭面板" style="cursor:pointer; font-size:18px; padding:4px 2px 4px 4px; display:inline-block; color:#ff5577; font-weight:bold;">✕</span>
                 </div>
             </div>
             <div class="scan-line-bg"></div>
@@ -1026,7 +1027,6 @@ export const UIManager = {
                 <div class="lilith-tab" data-target="entity" style="color:#00ff88;">🧬 实体化</div>
                 <div class="lilith-tab" data-target="memory" style="color:#bd00ff;">🧠 记忆</div>
                 <div class="lilith-tab" data-target="gacha" style="color:var(--l-gold);">🎲 赌狗</div>
-                <div class="lilith-tab" data-target="desire-modal" style="color:#f472b6;">🦋 欲望</div>
                 <div class="lilith-tab" data-target="config">⚙️ 设置</div>
             </div>
             <div class="lilith-content-area" style="${userState.isInnerWorld ? 'display:none;' : ''}">
@@ -2555,6 +2555,18 @@ export const UIManager = {
                 if (name === 'config') this.renderCortexSnapshot();
             });
         });
+        $id('vde-panel-desire-btn')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            DesireMasterModal.open();
+        });
+        $id('vde-panel-desire-btn')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                DesireMasterModal.open();
+            }
+        });
         $id('lilith-panel-close-btn')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.closeModal(); });
         $id('lilith-world-toggle')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.toggleWorld(); });
     },
@@ -2571,7 +2583,7 @@ export const UIManager = {
             if (trigger === panel) {
                 if (panel.classList.contains('lilith-panel-centered')) return;
                 if (!e.target.closest('.lilith-panel-header')) return;
-                if (['INPUT', 'BUTTON', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.target.closest('#lilith-panel-close-btn, #lilith-world-toggle')) return;
+                if (['INPUT', 'BUTTON', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.target.closest('#lilith-panel-close-btn, #lilith-world-toggle, #vde-panel-desire-btn')) return;
             }
             isDragging = false;
             const ev = e.touches ? e.touches[0] : e;

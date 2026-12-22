@@ -21,6 +21,30 @@ import { renderDesireDrawerPane, getDesireDrawerSignature } from './modules/desi
 let booted = false;
 let bootingPromise = null;
 
+/**
+ * Zero-conflict superset takeover when user keeps legacy Sigea-world enabled alongside Vanessa-Desire-Engine.
+ * Unloads any earlier-loaded legacy Sigea-world instance synchronously and claims __SIGEA_WORLD_INITIALIZED__.
+ */
+export function preemptLegacySigeaWorld() {
+    if (typeof window === 'undefined') return false;
+    let cleanedLegacy = false;
+    if (window.SigeaWorld && window.SigeaWorld !== window.VanessaDesireEngine && typeof window.SigeaWorld.clean === 'function') {
+        try {
+            window.SigeaWorld.clean();
+            cleanedLegacy = true;
+        } catch (err) {
+            console.warn('[Vanessa Desire Engine] Legacy Sigea-world clean failed:', err);
+        }
+    }
+    window.__SIGEA_WORLD_INITIALIZED__ = true;
+    return cleanedLegacy;
+}
+
+// Immediately claim superset preemption at module top-level in browser environments (prevents legacy Sigea-world double-boot)
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    preemptLegacySigeaWorld();
+}
+
 export function registerVanessaVoidCoreTab() {
     return registerVoidCoreTab({
         id: 'desire',
@@ -40,6 +64,9 @@ async function boot() {
         return;
     }
     if (bootingPromise) return bootingPromise;
+
+    // Synchronous superset takeover BEFORE any await
+    preemptLegacySigeaWorld();
 
     bootingPromise = (async () => {
         try {
