@@ -1,0 +1,11 @@
+{
+  "display_name": "🦋 梵妮莎的欲望引擎",
+  "loading_order": 25,
+  "js": "index.js",
+  "css": "style.css",
+  "author": "CNAkria",
+  "version": "1.1.0",
+  "description": "梵妮莎的欲望引擎 v1.1.0 — 通用色情世界书 V10 智能中控、五大欲望导流系统、多面纯洁度/生理期状态栏、独立衣柜与床笫微操引擎（支持 Luker 移动端与 Sigea-world 无缝双开）",
+  "auto_update": true,
+  "homePage": "https://github.com/CNAkria/Vanessa-Desire-Engine"
+}

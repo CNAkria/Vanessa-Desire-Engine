@@ -1,0 +1,93 @@
+<div id="vde-settings-drawer" class="inline-drawer">
+    <div class="inline-drawer-toggle inline-drawer-header">
+        <b>🦋 梵妮莎的欲望引擎 (v1.1.0)</b>
+        <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+    </div>
+    <div class="inline-drawer-content">
+        <div class="vde-st-body">
+            <div class="vde-st-row">
+                <button type="button" id="vde-st-open-modal" class="menu_button">🦋 打开中控抽屉面板</button>
+                <button type="button" id="vde-st-reset-v9" class="menu_button">↺ 恢复 V9 默认基线</button>
+            </div>
+
+            <div class="vde-st-section">
+                <div class="vde-st-title">核心运行开关与 V10 世界书绑定</div>
+                <label class="checkbox_label" for="vde-st-enabled">
+                    <input type="checkbox" id="vde-st-enabled" checked />
+                    <span>启用梵妮莎的欲望引擎总开关</span>
+                </label>
+                <label class="checkbox_label" for="vde-st-show-dock">
+                    <input type="checkbox" id="vde-st-show-dock" checked />
+                    <span>在最新 AI 楼层底部显示欲望引擎横条（与 Sigea-world 零冲突共存）</span>
+                </label>
+
+                <label for="vde-st-runtime-mode" class="vde-st-lbl">运行档位：</label>
+                <select id="vde-st-runtime-mode" class="text_pole">
+                    <option value="worldbook">纯世界书（零额外 API 请求）</option>
+                    <option value="api_director">API导演（战前节奏判定 + 战后档案提取）</option>
+                    <option value="vanessa">梵妮莎联动（副 API 导演 + 帷幕低语与侧窗共谋）</option>
+                </select>
+
+                <label for="vde-st-wb-name" class="vde-st-lbl">目标 V10 世界书名（留空自动匹配 V10 主书/通用全量版）：</label>
+                <div class="vde-st-row">
+                    <input type="text" id="vde-st-wb-name" class="text_pole" placeholder="留空自动探测，或手动输入世界书名..." style="flex:1; min-width:0;" />
+                    <button type="button" id="vde-st-wb-bind" class="menu_button">🔗 刷新绑定</button>
+                </div>
+                <div id="vde-st-wb-status" class="vde-st-status">正在探测 V10 世界书…</div>
+            </div>
+
+            <div class="vde-st-section">
+                <div class="vde-st-title">副 API 连接配置（供 API导演 / 梵妮莎联动使用）</div>
+                <label for="vde-st-api-mode" class="vde-st-lbl">接口模式：</label>
+                <select id="vde-st-api-mode" class="text_pole">
+                    <option value="st_quiet">复用酒馆当前主连接 (generateQuietPrompt)</option>
+                    <option value="openai">独立 OpenAI 兼容反代端点 (/v1/chat/completions)</option>
+                </select>
+
+                <label for="vde-st-api-url" class="vde-st-lbl">端点地址 (Base URL)：</label>
+                <input type="text" id="vde-st-api-url" class="text_pole" placeholder="https://api.example.com/v1" />
+
+                <label for="vde-st-api-key" class="vde-st-lbl">密钥 (API Key)：</label>
+                <input type="password" id="vde-st-api-key" class="text_pole" placeholder="sk-..." />
+
+                <div class="vde-st-row">
+                    <div style="flex:1;">
+                        <label for="vde-st-api-model" class="vde-st-lbl">模型名称：</label>
+                        <input type="text" id="vde-st-api-model" class="text_pole" placeholder="gemini-2.5-flash" />
+                    </div>
+                    <div style="width:82px;">
+                        <label for="vde-st-api-temp" class="vde-st-lbl">温度：</label>
+                        <input type="number" id="vde-st-api-temp" class="text_pole" min="0" max="2" step="0.1" value="0.4" />
+                    </div>
+                </div>
+
+                <button type="button" id="vde-st-api-test" class="menu_button" style="width:100%; margin-top:4px;">🧪 测试副 API 连接</button>
+                <div id="vde-st-api-status" class="vde-st-status"></div>
+            </div>
+
+            <div class="vde-st-section">
+                <div class="vde-st-title">横条右侧五大单开独立模块快捷图标显隐</div>
+                <label class="checkbox_label" for="vde-st-qm-statusbar">
+                    <input type="checkbox" id="vde-st-qm-statusbar" checked />
+                    <span>📊 档案（表里双面卡 / 12部位 / 生理受孕 / 日历成就）</span>
+                </label>
+                <label class="checkbox_label" for="vde-st-qm-micro">
+                    <input type="checkbox" id="vde-st-qm-micro" checked />
+                    <span>🎛 微操（床笫换挡杆 / 14态度 / 修罗场分合）</span>
+                </label>
+                <label class="checkbox_label" for="vde-st-qm-wardrobe">
+                    <input type="checkbox" id="vde-st-qm-wardrobe" checked />
+                    <span>👗 衣柜（四槽纯服装锁定与 IndexedDB 套装库）</span>
+                </label>
+                <label class="checkbox_label" for="vde-st-qm-terminal">
+                    <input type="checkbox" id="vde-st-qm-terminal" checked />
+                    <span>🎲 道具（X15 盲盒奇物与 58 款体位灵感抽卡）</span>
+                </label>
+                <label class="checkbox_label" for="vde-st-qm-curtain">
+                    <input type="checkbox" id="vde-st-qm-curtain" checked />
+                    <span>👁 帷幕（平行世界追踪与梵妮莎戏外共谋侧窗）</span>
+                </label>
+            </div>
+        </div>
+    </div>
+</div>
