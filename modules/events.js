@@ -1,101 +1,46 @@
-// modules/events.js — SillyTavern & Luker Android WebView lifecycle hooks, prompt sync, micro burn-after-send & parallel-world stripping
+// modules/events.js — SillyTavern & Luker lifecycle hooks, Swipe sync, MutationObserver & visibilitychange power-saving
 
-import { getSTContext, getSettings, getChatState, ensureCharacterDossier } from './storage.js';
-import { detectAndBindV10Worldbook, clearWorldbookSyncCache } from './worldbook_sync.js';
-import { syncAllExtensionPrompts, clearAllExtensionPrompts } from './prompt_composer.js';
-import { consumeMicroAfterSend } from './micro_director.js';
-import { extractInlineStatusTagsFromMessage } from './desire_statusbar.js';
-import { evaluateTempoBaton, runPostGenDossierScan } from './api_director.js';
-import { captureParallelWorldFromFloor, generateVanessaFloorWhisper } from './vanessa_curtain.js';
-import { UIManager } from './ui_manager.js';
+import { getSTContext, userState } from './storage.js';
+import { CommentRenderer, getCurrentFloorSwipeId } from './comment_renderer.js';
+import { assistantManager } from './assistant_manager.js';
+import { EntityManager } from './entity_manager.js';
+import { InnerWorldManager } from './inner_world_manager.js';
+import { clearWorldbookCache } from './worldbook_bridge.js';
+import { FastChannel, getFastChannelRecord } from './fast_channel.js';
+import { ProseColorizer } from './prose_colorizer.js';
+import { OptionDock } from './option_dock.js';
+import { detectLegacyPresetRendererActive } from './legacy_guard.js';
+import { DesireEngine } from './desire_engine.js';
+import { clearDesireWorldbookCache } from './desire_worldbook_bridge.js';
+import { syncDesirePrompts, clearDesirePrompts } from './desire_prompt_composer.js';
 
-const HIDDEN_TAG_TEXT_RE = /<parallel_world>[\s\S]*?<\/parallel_world>|<vde_status_update>[\s\S]*?<\/vde_status_update>|&lt;parallel_world&gt;[\s\S]*?&lt;\/parallel_world&gt;|&lt;vde_status_update&gt;[\s\S]*?&lt;\/vde_status_update&gt;/gi;
-const PROTECTED_NODE_SELECTOR = '[data-sw-void-core="1"], .sw-void-core-dock, .sigea-world-comment-card, .sw-thought-chip, [data-vde-core="1"], .vde-core-dock, .vde-whisper-card';
-
-function isProtectedExtensionElement(el) {
-    if (!el || el.nodeType !== 1) return false;
-    try {
-        if (typeof el.matches === 'function' && el.matches(PROTECTED_NODE_SELECTOR)) return true;
-        if (typeof el.closest === 'function' && el.closest(PROTECTED_NODE_SELECTOR)) return true;
-    } catch {
-        // Fallback attribute/class checks for lightweight DOM mocks
-    }
-    const cls = String(el.className || '');
-    return Boolean(
-        el.hasAttribute?.('data-sw-void-core') ||
-        el.hasAttribute?.('data-vde-core') ||
-        /\b(?:sw-void-core-dock|sigea-world-comment-card|sw-thought-chip|vde-core-dock|vde-whisper-card)\b/.test(cls)
-    );
-}
+export const THOUGHT_FOLD_PROMPT_KEY = 'sigea_world_thought_fold';
+export const THOUGHT_FOLD_PROMPT_TEXT = '【角色表里潜台词心声点睛规约】：当除 {{user}} 外的在场角色出现口是心非、嘴硬找补、认知失调或表面镇定下闪过失控杂念的关键反差瞬间时，可克制地单独另起一行，仅用单星号包裹写出该角色未出口的半截真实闪念（格式示例：*……明明只是为了任务而已，为什么手完全推不开他。*）；每轮最多点染 1 至 3 处，严禁每句台词后机械复读，严禁写成上帝视角心理剖析说明书。';
 
 /**
- * Lossless node-level scrubbing of <parallel_world> and <vde_status_update> inside .mes_text.
- * NEVER overwrites textEl.innerHTML, preserving sibling extension DOM identities & event listeners 100%.
+ * Sync lightweight literary italic thought-fold guidance into SillyTavern extension prompts.
+ * Strictly active ONLY when `userState.enableThoughtFold === true && !detectLegacyPresetRendererActive()`.
+ * Cleared immediately to '' whenever disabled or legacy renderer is active (never modifies user preset).
  */
-export function stripParallelTagFromFloorDom(mesEl) {
-    if (!mesEl) return false;
-    const textEl = mesEl.querySelector?.('.mes_text');
-    if (!textEl) return false;
-
-    let changed = false;
-    const emptyParentsToCheck = new Set();
-
-    const walk = (node) => {
-        if (!node) return;
-        if (node.nodeType === 1) {
-            if (isProtectedExtensionElement(node)) return;
-            const tag = String(node.tagName || '').toLowerCase();
-            if (tag === 'parallel_world' || tag === 'vde_status_update') {
-                const parent = node.parentNode || node.parentElement;
-                node.remove?.();
-                if (parent) emptyParentsToCheck.add(parent);
-                changed = true;
-                return;
-            }
-            const children = Array.from(node.childNodes || node.children || []);
-            for (const child of children) {
-                walk(child);
-            }
-            return;
-        }
-        if (node.nodeType === 3) {
-            const val = String(node.nodeValue ?? '');
-            if (val.includes('parallel_world') || val.includes('vde_status_update')) {
-                const next = val.replace(HIDDEN_TAG_TEXT_RE, '');
-                if (next !== val) {
-                    node.nodeValue = next;
-                    const parent = node.parentNode || node.parentElement;
-                    if (parent) emptyParentsToCheck.add(parent);
-                    changed = true;
-                }
-            }
-        }
-    };
-
-    walk(textEl);
-
-    // Clean up <p> wrappers left completely empty after tag removal (never touching protected nodes)
-    for (const parent of emptyParentsToCheck) {
-        if (!parent || parent === textEl || isProtectedExtensionElement(parent)) continue;
-        const pTag = String(parent.tagName || '').toLowerCase();
-        if (pTag !== 'p') continue;
-        const hasProtectedDescendant = typeof parent.querySelector === 'function' && Boolean(parent.querySelector(PROTECTED_NODE_SELECTOR));
-        if (!hasProtectedDescendant && String(parent.textContent || '').trim() === '') {
-            parent.remove?.();
-        }
-    }
-
-    return changed;
-}
-
-function scrubLatestAiFloorDom() {
-    if (typeof document === 'undefined') return;
-    const mesList = Array.from(document.querySelectorAll('#chat .mes'));
-    for (let i = mesList.length - 1; i >= 0; i--) {
-        const el = mesList[i];
-        if (el.getAttribute?.('is_user') === 'true' || el.getAttribute?.('is_system') === 'true') continue;
-        stripParallelTagFromFloorDom(el);
-        break;
+export function syncThoughtFoldPrompt() {
+    const ctx = getSTContext();
+    if (!ctx || typeof ctx.setExtensionPrompt !== 'function') return false;
+    const active = userState.enableThoughtFold === true && !detectLegacyPresetRendererActive();
+    const pos = ctx.extension_prompt_types?.IN_CHAT ?? 1;
+    const role = ctx.extension_prompt_roles?.SYSTEM ?? 0;
+    try {
+        ctx.setExtensionPrompt(
+            THOUGHT_FOLD_PROMPT_KEY,
+            active ? THOUGHT_FOLD_PROMPT_TEXT : '',
+            pos,
+            2,
+            false,
+            role
+        );
+        return active;
+    } catch (err) {
+        console.warn('[Sigea world] syncThoughtFoldPrompt failed:', err);
+        return false;
     }
 }
 
@@ -103,171 +48,374 @@ export const EventManager = {
     unsubscribers: [],
     chatObserver: null,
     visibilityHandler: null,
+    swipeClickHandler: null,
+    acuHandler: null,
+    dashDebounceTimer: null,
+    renderDebounceMap: new Map(),
+    ui: null,
     isGenerating: false,
-    isPausedInBackground: false,
-    mountTimer: null,
 
-    init() {
+    isMainModelStreaming() {
+        return Boolean(this.isGenerating || getSTContext()?.streamingProcessor);
+    },
+
+    init(uiRef) {
         this.destroy();
+        this.ui = uiRef || null;
+
         const ctx = getSTContext();
         const eventSource = ctx?.eventSource;
-        const evt = ctx?.event_types || {};
+        const eventTypes = ctx?.event_types || {};
 
-        const bind = (name, fn) => {
-            if (!eventSource || !name || typeof eventSource.on !== 'function') return;
-            eventSource.on(name, fn);
-            this.unsubscribers.push(() => {
-                try {
-                    if (typeof eventSource.removeListener === 'function') eventSource.removeListener(name, fn);
-                    else if (typeof eventSource.off === 'function') eventSource.off(name, fn);
-                } catch {
-                    // Ignore listener cleanup errors
-                }
-            });
-        };
-
-        const scheduleDockRefresh = (delay = 140) => {
-            if (this.isGenerating || this.isPausedInBackground) return;
-            if (this.mountTimer) clearTimeout(this.mountTimer);
-            this.mountTimer = setTimeout(() => {
-                this.mountTimer = null;
-                if (this.isGenerating || this.isPausedInBackground) return;
-                scrubLatestAiFloorDom();
-                UIManager.mountOrUpdateDock();
-                UIManager.renderLatestFloorWhisper();
-            }, delay);
-        };
-
-        // 1. Before combining prompts: roll peach dice if enabled & sync all 3 isolated prompts (zero mutation of chat[].mes)
-        bind(evt.GENERATE_BEFORE_COMBINE_PROMPTS || 'generate_before_combine_prompts', () => {
-            syncAllExtensionPrompts({ rollPeachDice: true });
-        });
-
-        // 2. Generation started: mark streaming active, fire async tempo pre-evaluation if applicable
-        bind(evt.GENERATION_STARTED || 'generation_started', () => {
-            this.isGenerating = true;
-            syncAllExtensionPrompts({ rollPeachDice: false });
-        });
-
-        // 3. Generation stopped: clear streaming lock and restore dock
-        bind(evt.GENERATION_STOPPED || 'generation_stopped', () => {
-            this.isGenerating = false;
-            scheduleDockRefresh(150);
-        });
-
-        // 4. Generation ended: burn single-shot micro directives, capture <parallel_world>, extract inline tags, scan achievements/API dossier, and trigger Vanessa whisper
-        bind(evt.GENERATION_ENDED || 'generation_ended', async () => {
-            this.isGenerating = false;
-            const consumed = consumeMicroAfterSend();
-            if (consumed) {
-                syncAllExtensionPrompts();
+        const bindSTEvent = (evtName, handler) => {
+            if (!eventSource || !evtName) return;
+            if (typeof eventSource.on === 'function') {
+                eventSource.on(evtName, handler);
+                this.unsubscribers.push(() => {
+                    try {
+                        if (typeof eventSource.removeListener === 'function') {
+                            eventSource.removeListener(evtName, handler);
+                        } else if (typeof eventSource.off === 'function') {
+                            eventSource.off(evtName, handler);
+                        }
+                    } catch {
+                        // Ignore
+                    }
+                });
             }
+        };
 
-            const curCtx = getSTContext();
-            const chat = Array.isArray(curCtx?.chat) ? curCtx.chat : [];
+        // 1. Re-attach sidecar comments & floor trigger buttons whenever ST renders, updates, or swipes messages
+        const scheduleFloorRender = (mesId, delay = 110) => {
+            const parsedId = typeof mesId === 'object' && mesId !== null
+                ? (mesId.messageId ?? mesId.mesId ?? mesId.id)
+                : mesId;
+            const numId = parsedId !== undefined && parsedId !== null ? Number(parsedId) : NaN;
+            const key = Number.isFinite(numId) ? String(numId) : 'all';
+
+            if (this.renderDebounceMap.has(key)) {
+                clearTimeout(this.renderDebounceMap.get(key));
+            }
+            const timer = setTimeout(() => {
+                this.renderDebounceMap.delete(key);
+                if (this.isMainModelStreaming()) return;
+                if (Number.isFinite(numId)) {
+                    ProseColorizer.renderFloor(numId);
+                    CommentRenderer.renderFloorById(numId);
+                } else {
+                    ProseColorizer.renderAllFloors();
+                    CommentRenderer.renderAllFloors();
+                }
+                OptionDock.mountOrUpdate();
+                this.ui?.injectEmbeddedDashboard?.();
+            }, delay);
+            this.renderDebounceMap.set(key, timer);
+        };
+
+        // 0. Track main-model streaming lifecycle so mobile Luker stays silky-smooth during 200s+ long streams
+        bindSTEvent(eventTypes.GENERATION_STARTED || 'generation_started', () => {
+            this.isGenerating = true;
+            syncThoughtFoldPrompt();
+            syncDesirePrompts();
+        });
+        bindSTEvent(eventTypes.GENERATION_STOPPED || 'generation_stopped', () => {
+            this.isGenerating = false;
+            scheduleFloorRender(null, 120);
+        });
+
+        [
+            eventTypes.CHARACTER_MESSAGE_RENDERED,
+            eventTypes.USER_MESSAGE_RENDERED,
+            'message_rendered',
+        ].forEach(evt => bindSTEvent(evt, (messageId) => {
+            if (this.isMainModelStreaming()) return;
+            scheduleFloorRender(messageId, 110);
+        }));
+
+        bindSTEvent(eventTypes.MESSAGE_UPDATED || 'message_updated', (messageId) => {
+            if (this.isMainModelStreaming()) return;
+            scheduleFloorRender(messageId, 120);
+        });
+
+        // 1b. MESSAGE_SWIPED: 0ms immediate swipe cache render + auto-trigger FastChannel on latest AI floor when uncached
+        bindSTEvent(eventTypes.MESSAGE_SWIPED || 'message_swiped', (messageId) => {
+            const parsedId = typeof messageId === 'object' && messageId !== null
+                ? (messageId.messageId ?? messageId.mesId ?? messageId.id)
+                : messageId;
+            const numId = parsedId !== undefined && parsedId !== null ? Number(parsedId) : NaN;
+            if (Number.isFinite(numId)) {
+                ProseColorizer.renderFloor(numId);
+                OptionDock.mountOrUpdate();
+
+                // If swiped to an unparsed branch on the latest AI floor (e.g., Re-Roll / new swipe), trigger FastChannel automatically
+                if (userState.enableProseColorizer !== false || userState.enableActionChoices !== false) {
+                    const curChat = getSTContext()?.chat || [];
+                    let latestAiIdx = -1;
+                    for (let i = curChat.length - 1; i >= 0; i--) {
+                        if (curChat[i] && !curChat[i].is_user && !curChat[i].is_system) {
+                            latestAiIdx = i;
+                            break;
+                        }
+                    }
+                    if (numId === latestAiIdx) {
+                        setTimeout(() => {
+                            if (this.isMainModelStreaming()) return;
+                            const sw = getCurrentFloorSwipeId(numId);
+                            if (getFastChannelRecord(numId, sw)) return;
+                            if (FastChannel.isFloorInFlight(numId, sw)) return;
+                            FastChannel.runForFloor(numId, { mode: 'both', force: false }).catch(() => {});
+                        }, 220);
+                    }
+                }
+            }
+            scheduleFloorRender(messageId, 70);
+        });
+
+        // 2. Chat changed -> clear stale caches, reload chat-scoped theater state, self-heal Luker topbar/wand & re-mount floors
+        bindSTEvent(eventTypes.CHAT_CHANGED, () => {
+            this.isGenerating = false;
+            clearWorldbookCache();
+            clearDesireWorldbookCache();
+            assistantManager.clearAutoEvaluatedSwipes();
+            FastChannel.clearCompletedFloors();
+            syncThoughtFoldPrompt();
+            syncDesirePrompts();
+            setTimeout(() => {
+                this.ui?.mountTopbarEntry?.();
+                this.ui?.mountWandMenuEntry?.();
+                this.ui?.syncTheaterBar?.();
+                ProseColorizer.renderAllFloors();
+                CommentRenderer.renderAllFloors();
+                OptionDock.mountOrUpdate();
+                this.ui?.injectEmbeddedDashboard?.();
+                this.ui?.refreshWorldbookStatus?.();
+            }, 250);
+        });
+
+        // 3. Character selected -> refresh worldbook cache & optional entity sync
+        bindSTEvent(eventTypes.CHARACTER_SELECTED, () => {
+            clearWorldbookCache();
+            setTimeout(() => {
+                this.ui?.refreshWorldbookStatus?.();
+                this.ui?.syncTheaterBar?.();
+                if (userState.entityEnabled === true) {
+                    EntityManager.updateWorldbook().catch(() => {});
+                }
+            }, 400);
+        });
+
+        // 4. Generation ended -> clear streaming lock, optional entity/passive tags + single-shot FastChannel & auto-comment roll
+        bindSTEvent(eventTypes.GENERATION_ENDED, async () => {
+            this.isGenerating = false;
+            const currentCtx = getSTContext();
+            const chat = currentCtx?.chat || [];
+            if (chat.length === 0) return;
+
             const lastIdx = chat.length - 1;
             const lastMsg = chat[lastIdx];
+            if (!lastMsg) return;
 
-            if (lastMsg && !lastMsg.is_user && !lastMsg.is_system && typeof lastMsg.mes === 'string') {
-                const rawMes = lastMsg.mes;
-                captureParallelWorldFromFloor(rawMes, lastIdx);
-                extractInlineStatusTagsFromMessage(rawMes);
+            if (((userState.entityEnabled === true && userState.entityAllowMainQuestTags === true) || userState.captureStoryStatTags === true) && lastMsg.mes) {
+                await EntityManager.processTags(lastMsg.mes, lastIdx).catch(() => {});
+            }
 
-                if (typeof document !== 'undefined') {
-                    const mesEl = document.querySelector(`#chat .mes[mesid="${lastIdx}"]`);
-                    if (mesEl) stripParallelTagFromFloorDom(mesEl);
+            this.ui?.injectEmbeddedDashboard?.();
+
+            if (!lastMsg.is_user && !lastMsg.is_system && lastMsg.mes) {
+                // Channel A (In-Scene Fast Channel): immediate 0ms local prepass + 260ms idempotent re-render (guards against Luker late DOM repaint) + single merged secondary API call
+                ProseColorizer.renderFloor(lastIdx);
+                OptionDock.mountOrUpdate();
+                setTimeout(() => {
+                    if (this.isMainModelStreaming()) return;
+                    ProseColorizer.renderFloor(lastIdx);
+                    OptionDock.mountOrUpdate();
+                }, 280);
+                if (userState.enableProseColorizer !== false || userState.enableActionChoices !== false) {
+                    setTimeout(() => {
+                        FastChannel.runForFloor(lastIdx, { mode: 'both', force: false }).catch(() => {});
+                    }, 180);
                 }
 
-                UIManager.mountOrUpdateDock();
+                // Vanessa Desire Engine: burn single-turn micro queue (preserving pinned outfit/accessories) & run post-floor update
+                DesireEngine.clearMicroQueue();
+                const swipeIdForVde = getCurrentFloorSwipeId(lastIdx);
+                DesireEngine.onFloorGenerated(lastIdx, swipeIdForVde, lastMsg.mes).then(() => {
+                    syncDesirePrompts();
+                    OptionDock.mountOrUpdate();
+                }).catch(() => {});
 
-                if (!this.isPausedInBackground) {
-                    const s = getSettings();
-                    await runPostGenDossierScan(rawMes, lastIdx).catch(() => {});
-                    if (s.runtimeMode !== 'worldbook') {
-                        await evaluateTempoBaton().catch(() => {});
-                    }
-                    if (s.runtimeMode === 'vanessa') {
-                        await generateVanessaFloorWhisper(lastIdx, rawMes).catch(() => {});
-                    }
-                    UIManager.refreshAllUi();
+                // Channel B (Off-Scene / Companion Commentary): independent probabilistic roll
+                const freq = Number(userState.commentFrequency);
+                const effectiveFreq = Number.isFinite(freq) ? freq : 30;
+                if (effectiveFreq > 0 && Math.random() * 100 < effectiveFreq) {
+                    setTimeout(() => {
+                        if (typeof document !== 'undefined' && document.hidden) return;
+                        assistantManager.triggerFloorComment(lastIdx, { isAuto: true });
+                    }, 900);
                 }
-            } else {
-                scheduleDockRefresh(120);
             }
         });
 
-        // 5. Floor render / swipe / update hooks (with lossless parallel/status tag scrubbing on latest AI floor)
-        [
-            evt.CHARACTER_MESSAGE_RENDERED || 'character_message_rendered',
-            evt.MESSAGE_UPDATED || 'message_updated',
-            evt.MESSAGE_SWIPED || 'message_swiped',
-        ].forEach(name => {
-            bind(name, () => {
-                if (!this.isGenerating) scrubLatestAiFloorDom();
-                scheduleDockRefresh(120);
-            });
+        // 5. Before combine prompts -> sync thought-fold guidance, strip legacy [莉莉丝] inline tags & handle optional entity injection
+        bindSTEvent(eventTypes.GENERATE_BEFORE_COMBINE_PROMPTS, (data) => {
+            syncThoughtFoldPrompt();
+            syncDesirePrompts();
+            if (!data) return;
+
+            if (userState.entityEnabled === true && EntityManager.lastMaterializationContent) {
+                const prefix = `### SIGEA_WORLD_ENTITY_INJECTION ###\n${EntityManager.lastMaterializationContent}\n### END_SIGEA_WORLD_ENTITY_INJECTION ###\n\n`;
+                if (typeof data.description === 'string' && !data.description.startsWith(prefix)) {
+                    data.description = prefix + data.description;
+                }
+            }
+
+            if (Array.isArray(data.chat)) {
+                for (const msg of data.chat) {
+                    if (msg && typeof msg.mes === 'string' && msg.mes.includes('[莉莉丝]')) {
+                        msg.mes = msg.mes.replace(/\[莉莉丝\][\s\S]*?\[\/莉莉丝\]/g, '').trim();
+                    }
+                }
+            }
         });
 
-        bind(evt.USER_MESSAGE_RENDERED || 'user_message_rendered', () => scheduleDockRefresh(120));
+        // 6. ACU database live refresh listener
+        if (typeof window !== 'undefined') {
+            this.acuHandler = () => {
+                const iwContainer = document.getElementById('lilith-inner-world');
+                if (iwContainer && userState.isInnerWorld) {
+                    InnerWorldManager.render(iwContainer, (m) => assistantManager.notify(m, 'info'), (m) => assistantManager.notify(m, 'info'));
+                }
+                this.ui?.injectEmbeddedDashboard?.();
+            };
+            window.addEventListener('acu:data_updated', this.acuHandler);
+        }
 
-        // 6. Chat changed: re-detect V10 worldbook, ensure character dossier, sync prompts & re-mount entries
-        bind(evt.CHAT_CHANGED || 'chat_changed', async () => {
-            this.isGenerating = false;
-            clearWorldbookSyncCache();
-            ensureCharacterDossier();
-            await detectAndBindV10Worldbook(false).catch(() => {});
-            syncAllExtensionPrompts();
-            setTimeout(() => {
-                UIManager.mountTopbarEntry();
-                UIManager.mountWandEntry();
-                UIManager.refreshAllUi();
-            }, 220);
-        });
-
-        // 7. Luker Android WebView background visibility power-saving
+        // 7. Luker Android WebView visibilitychange power-saving (pause timers in background)
         if (typeof document !== 'undefined') {
             this.visibilityHandler = () => {
-                this.isPausedInBackground = Boolean(document.hidden);
-                if (!this.isPausedInBackground) {
-                    scheduleDockRefresh(200);
+                if (document.hidden) {
+                    assistantManager.pauseHeartbeatTimer();
+                } else {
+                    assistantManager.resumeHeartbeatTimer();
                 }
             };
             document.addEventListener('visibilitychange', this.visibilityHandler);
         }
 
-        // 8. Lightweight MutationObserver ignoring own & Sigea-world nodes
+        // 8. Fallback delegated swipe arrow click sync on #chat (.swipe_left / .swipe_right)
+        if (typeof document !== 'undefined') {
+            const chatEl = document.getElementById('chat');
+            if (chatEl) {
+                this.swipeClickHandler = (e) => {
+                    const arrow = e.target?.closest?.('.swipe_left, .swipe_right');
+                    if (!arrow) return;
+                    const mesEl = arrow.closest('.mes');
+                    const mesId = mesEl ? parseInt(mesEl.getAttribute('mesid'), 10) : NaN;
+                    setTimeout(() => {
+                        if (Number.isFinite(mesId)) {
+                            ProseColorizer.renderFloor(mesId);
+                            CommentRenderer.renderFloorById(mesId);
+                        } else {
+                            ProseColorizer.renderAllFloors();
+                            CommentRenderer.renderAllFloors();
+                        }
+                        OptionDock.mountOrUpdate();
+                        this.ui?.injectEmbeddedDashboard?.();
+                    }, 80);
+                };
+                chatEl.addEventListener('click', this.swipeClickHandler, true);
+            }
+        }
+
+        // 9. MutationObserver on #chat for newly mounted .mes elements
         if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
             const chatEl = document.getElementById('chat');
             if (chatEl) {
-                const isIgnoredNode = (node) => {
+                const isOwnNode = (node) => {
                     if (!node || node.nodeType !== 1) return false;
-                    return Boolean(
-                        node.hasAttribute?.('data-vde-core') ||
-                        node.hasAttribute?.('data-sw-void-core') ||
-                        node.classList?.contains('vde-core-dock') ||
-                        node.classList?.contains('vde-whisper-card') ||
-                        node.classList?.contains('sw-void-core-dock') ||
-                        node.closest?.('[data-vde-core="1"], .vde-whisper-card, [data-sw-void-core="1"]')
+                    return (
+                        node.classList.contains('sigea-world-comment-card') ||
+                        node.classList.contains('sigea-floor-trigger-btn') ||
+                        node.classList.contains('sigea-floor-summon-btn') ||
+                        node.classList.contains('sw-summon-bar') ||
+                        node.classList.contains('sw-stat-float') ||
+                        node.classList.contains('sw-colored-span') ||
+                        node.classList.contains('sw-fc-shimmer-bar') ||
+                        node.classList.contains('acu-embedded-options-container') ||
+                        node.classList.contains('sw-void-core-dock') ||
+                        node.classList.contains('sigea-embedded-dashboard-container') ||
+                        Boolean(node.closest?.('.sigea-world-comment-card, .sw-summon-bar, .sigea-embedded-dashboard-container, .acu-embedded-options-container, .sw-void-core-dock'))
                     );
                 };
 
                 this.chatObserver = new MutationObserver((mutations) => {
-                    if (this.isGenerating || this.isPausedInBackground) return;
+                    // Skip heavy ProseColorizer & ACU DB inspection while main model is actively streaming text
+                    if (this.isMainModelStreaming()) return;
+                    const touchedFloors = new Set();
+                    let needDash = false;
+
                     for (const mut of mutations) {
-                        if (mut.type !== 'childList') continue;
-                        for (const added of mut.addedNodes) {
-                            if (added.nodeType === 1 && !isIgnoredNode(added) && (added.classList?.contains('mes') || added.querySelector?.('.mes'))) {
-                                scheduleDockRefresh(160);
-                                return;
+                        const targetEl = mut.target.nodeType === 3 ? mut.target.parentElement : mut.target;
+                        if (isOwnNode(targetEl)) continue;
+
+                        if (mut.type === 'childList') {
+                            for (const added of mut.addedNodes) {
+                                if (added.nodeType !== 1 || isOwnNode(added)) continue;
+                                if (added.classList.contains('mes')) {
+                                    touchedFloors.add(added);
+                                    needDash = true;
+                                } else {
+                                    const nested = added.querySelectorAll?.('.mes');
+                                    if (nested && nested.length > 0) {
+                                        nested.forEach(n => touchedFloors.add(n));
+                                        needDash = true;
+                                    }
+                                }
                             }
                         }
                     }
+
+                    if (touchedFloors.size > 0) {
+                        touchedFloors.forEach(mesEl => {
+                            ProseColorizer.renderFloor(mesEl);
+                            CommentRenderer.renderFloor(mesEl);
+                        });
+                        OptionDock.mountOrUpdate();
+                    }
+                    if (needDash) {
+                        if (this.dashDebounceTimer) clearTimeout(this.dashDebounceTimer);
+                        this.dashDebounceTimer = setTimeout(() => {
+                            this.ui?.injectEmbeddedDashboard?.();
+                        }, 450);
+                    }
                 });
+
                 this.chatObserver.observe(chatEl, { childList: true, subtree: true });
             }
         }
 
-        syncAllExtensionPrompts();
+        // Immediate 0ms mount for already-rendered floors + sync thought-fold prompt + delayed self-healing
+        syncThoughtFoldPrompt();
+        syncDesirePrompts();
+        this.ui?.mountTopbarEntry?.();
+        this.ui?.mountWandMenuEntry?.();
+        ProseColorizer.renderAllFloors();
+        CommentRenderer.renderAllFloors();
+        OptionDock.mountOrUpdate();
+        this.ui?.injectEmbeddedDashboard?.();
+
+        setTimeout(() => {
+            this.ui?.mountTopbarEntry?.();
+            this.ui?.mountWandMenuEntry?.();
+            ProseColorizer.renderAllFloors();
+            CommentRenderer.renderAllFloors();
+            OptionDock.mountOrUpdate();
+            this.ui?.injectEmbeddedDashboard?.();
+        }, 350);
+        setTimeout(() => {
+            this.ui?.mountTopbarEntry?.();
+            this.ui?.mountWandMenuEntry?.();
+        }, 1800);
     },
 
     destroy() {
@@ -275,6 +423,7 @@ export const EventManager = {
             try { unsub(); } catch { /* ignore */ }
         }
         this.unsubscribers = [];
+
         if (this.chatObserver) {
             this.chatObserver.disconnect();
             this.chatObserver = null;
@@ -283,12 +432,29 @@ export const EventManager = {
             document.removeEventListener('visibilitychange', this.visibilityHandler);
             this.visibilityHandler = null;
         }
-        if (this.mountTimer) {
-            clearTimeout(this.mountTimer);
-            this.mountTimer = null;
+        if (this.swipeClickHandler && typeof document !== 'undefined') {
+            document.getElementById('chat')?.removeEventListener('click', this.swipeClickHandler, true);
+            this.swipeClickHandler = null;
         }
+        if (this.acuHandler && typeof window !== 'undefined') {
+            window.removeEventListener('acu:data_updated', this.acuHandler);
+            this.acuHandler = null;
+        }
+        if (this.dashDebounceTimer) {
+            clearTimeout(this.dashDebounceTimer);
+            this.dashDebounceTimer = null;
+        }
+        for (const timer of this.renderDebounceMap.values()) {
+            clearTimeout(timer);
+        }
+        this.renderDebounceMap.clear();
         this.isGenerating = false;
-        this.isPausedInBackground = false;
-        clearAllExtensionPrompts();
+        const ctx = getSTContext();
+        if (ctx && typeof ctx.setExtensionPrompt === 'function') {
+            try {
+                ctx.setExtensionPrompt(THOUGHT_FOLD_PROMPT_KEY, '', ctx.extension_prompt_types?.IN_CHAT ?? 1, 2, false, 0);
+            } catch { /* ignore */ }
+        }
+        clearDesirePrompts();
     },
 };

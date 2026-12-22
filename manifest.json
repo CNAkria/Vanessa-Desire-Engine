@@ -1,11 +1,11 @@
 {
-  "display_name": "🦋 梵妮莎的欲望引擎",
-  "loading_order": 25,
+  "display_name": "🦋 梵妮莎的欲望引擎 (Sigea伴生全量版)",
+  "loading_order": 20,
   "js": "index.js",
   "css": "style.css",
   "author": "CNAkria",
-  "version": "1.1.0",
-  "description": "梵妮莎的欲望引擎 v1.1.0 — 通用色情世界书 V10 智能中控、五大欲望导流系统、多面纯洁度/生理期状态栏、独立衣柜与床笫微操引擎（支持 Luker 移动端与 Sigea-world 无缝双开）",
+  "version": "1.1.1",
+  "description": "梵妮莎的欲望引擎 v1.1.1（基于 Sigea-world v4.3.2 完整壳层）：原生注册虚空核心第 4 胶囊、居中安全区 A+C 欲望总控大窗、14 大独立系统套件、11×50 内置世界书阅读与编辑、408 成就与 481 玩法卡、赌狗 X15/630 无损扩池与快通道顺风车状态同步",
   "auto_update": true,
   "homePage": "https://github.com/CNAkria/Vanessa-Desire-Engine"
 }
