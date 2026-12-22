@@ -27,7 +27,7 @@ import {
     pushAllSettingsToWorldbook,
 } from './worldbook_sync.js';
 import { syncAllExtensionPrompts } from './prompt_composer.js';
-import { testSecondaryApiConnection, runPostGenDossierScan } from './api_director.js';
+import { testSecondaryApiConnection, runPostGenDossierScan, evaluateTempoBaton } from './api_director.js';
 import {
     advanceCycleDay,
     recordIntimateEjaculation,
@@ -108,6 +108,7 @@ export const UIManager = {
     local: {
         proseSearch: '',
         openProseFolders: {},
+        folderStates: {},
         statusSubTab: 'dual',
         dualCardFlipped: false,
         selectedContraception: 'raw_creampie',
@@ -443,6 +444,28 @@ export const UIManager = {
         });
     },
 
+    captureFolderStates(container) {
+        if (!container || typeof container.querySelectorAll !== 'function') return;
+        container.querySelectorAll('details[data-vde-fid]').forEach(el => {
+            const fid = el.dataset.vdeFid;
+            if (fid) this.local.folderStates[fid] = Boolean(el.open);
+        });
+    },
+
+    restoreFolderStates(container) {
+        if (!container || typeof container.querySelectorAll !== 'function') return;
+        container.querySelectorAll('details[data-vde-fid]').forEach(el => {
+            if (el.dataset.vdeForceOpen === '1') {
+                el.open = true;
+                return;
+            }
+            const fid = el.dataset.vdeFid;
+            if (fid && Object.prototype.hasOwnProperty.call(this.local.folderStates, fid)) {
+                el.open = Boolean(this.local.folderStates[fid]);
+            }
+        });
+    },
+
     /**
      * Mount or refresh the A+C desire dock at the bottom of the latest non-empty AI floor.
      * Strictly coexists alongside Sigea-world's [data-sw-void-core="1"] without touching or removing it.
@@ -472,6 +495,7 @@ export const UIManager = {
 
         if (dock) {
             savedScrolls = this.captureScrollPositions(dock);
+            this.captureFolderStates(dock);
         } else {
             dock = document.createElement('div');
             dock.id = DOCK_ID;
@@ -492,6 +516,7 @@ export const UIManager = {
         }
 
         dock.innerHTML = this.buildShellInnerHtml(false);
+        this.restoreFolderStates(dock);
         this.restoreScrollPositions(dock, savedScrolls);
         return dock;
     },
@@ -514,10 +539,12 @@ export const UIManager = {
             this.bindContainerDelegation(overlay.querySelector('[data-vde-modal-shell="1"]'), true);
         } else {
             savedScrolls = this.captureScrollPositions(overlay);
+            this.captureFolderStates(overlay);
         }
         const shell = overlay.querySelector('[data-vde-modal-shell="1"]');
         if (shell) {
             shell.innerHTML = this.buildShellInnerHtml(true);
+            this.restoreFolderStates(shell);
             this.restoreScrollPositions(shell, savedScrolls);
         }
     },
@@ -634,6 +661,33 @@ export const UIManager = {
 
     bindContainerDelegation(rootEl, isModal) {
         if (!rootEl) return;
+
+        // Track native <details> toggle events so folder state stays accurate even before next render
+        rootEl.addEventListener('toggle', (e) => {
+            const target = e.target;
+            if (target?.tagName === 'DETAILS' && target.dataset?.vdeFid) {
+                this.local.folderStates[target.dataset.vdeFid] = Boolean(target.open);
+            }
+        }, true);
+
+        // Mobile virtual keyboard Enter key direct submission for single-line inputs
+        rootEl.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            const t = e.target;
+            const role = t?.dataset?.vdeRole;
+            if (!role) return;
+            const roleToBtnSelector = {
+                'vanessa-input': '[data-vde-act="vanessa-send"]',
+                'add-role-input': '[data-vde-act="add-custom-role"]',
+                'cal-summary': '[data-vde-act="sb-add-cal"][data-status="done"]',
+                'wd-save-name': '[data-vde-act="wd-save-outfit"]',
+            };
+            const sel = roleToBtnSelector[role];
+            if (sel) {
+                e.preventDefault();
+                rootEl.querySelector(sel)?.click();
+            }
+        });
 
         // Input events (search, sliders, text fields)
         rootEl.addEventListener('input', (e) => {
@@ -865,6 +919,15 @@ export const UIManager = {
                 saveSettings();
                 syncAllExtensionPrompts();
                 this.refreshAllUi();
+                return;
+            }
+            if (act === 'eval-tempo-now') {
+                this.notify('正在调用副 API 重判 NTR/NTL 节奏档位…');
+                const res = await evaluateTempoBaton({ force: true });
+                syncAllExtensionPrompts();
+                this.refreshAllUi();
+                const tierMap = { lurk: '暗流潜伏', interlude: '调味穿插', push: '强推进' };
+                this.notify(res ? `已判定本轮节奏：${tierMap[res.tier] || res.tier}` : '副 API 暂未返回新节奏判定');
                 return;
             }
             if (act === 'set-wb-outfit') {

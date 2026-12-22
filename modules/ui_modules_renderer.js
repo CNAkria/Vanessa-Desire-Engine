@@ -185,7 +185,7 @@ export function renderStatusbarModule(local) {
                 ${ACHIEVEMENT_GROUPS.map((grp, idx) => {
                     const hit = grp.items.filter(x => unlockedSet.has(x.id)).length;
                     return `
-                        <details class="vde-folder"${idx === 0 ? ' open' : ''}>
+                        <details class="vde-folder" data-vde-fid="ach-${grp.id}"${idx === 0 ? ' open' : ''}>
                             <summary class="vde-folder-sum"><span>${esc(grp.label)} (${hit}/${grp.items.length})</span><span>▾</span></summary>
                             <div class="vde-folder-body vde-chip-wrap">
                                 ${grp.items.map(ach => {
@@ -391,7 +391,7 @@ export function renderTerminalModule(local) {
                         <button type="button" class="vde-btn-sm" data-vde-act="term-push-gadget" data-id="${local.lastGadget.id}">推入下一轮微操队列</button>
                     </div>
                 ` : ''}
-                <details class="vde-folder" open>
+                <details class="vde-folder" data-vde-fid="term-x15" open>
                     <summary class="vde-folder-sum"><span>点选任意 X15 道具直接投放</span><span>▾</span></summary>
                     <div class="vde-folder-body vde-chip-wrap">
                         ${X15_GADGETS.map(g => `<button type="button" class="vde-chip" data-vde-act="term-push-gadget" data-id="${g.id}" title="${esc(g.effect)}">${esc(g.name)}</button>`).join('')}

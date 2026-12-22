@@ -179,7 +179,7 @@ function renderTab1Content(subId) {
                 ${renderUidToggleRow(9414, '防阳痿防场外打断锁', '避免亲密戏无故扫兴中断或莫名退缩')}
                 ${renderUidToggleRow(9415, '真实体力与生理阻尼', '遵循前戏铺垫、体力消耗与渐进唤起阻尼')}
                 ${renderUidToggleRow(9401, '多人同场防空气人机位锁', '兼顾同场未直接互动角色的神态与站位反应')}
-                <details class="vde-folder">
+                <details class="vde-folder" data-vde-fid="guard-pov">
                     <summary class="vde-folder-sum"><span>视角与世界立场辅助 (5 项)</span><span>▾</span></summary>
                     <div class="vde-folder-body">
                         ${renderUidToggleRow(5385, '真实世界立场去光环', '坚持角色现实立场与口语去八股')}
@@ -242,8 +242,9 @@ function renderTab2Content(subId, uiLocalState) {
                     if (query && list.length === 0) return '';
                     const onCount = list.filter(p => u[p.uid]).length;
                     const openAttr = (query || onCount > 0 || uiLocalState.openProseFolders[folder.id]) ? ' open' : '';
+                    const forceOpenAttr = query ? ' data-vde-force-open="1"' : '';
                     return `
-                        <details class="vde-folder" data-vde-prose-folder="${folder.id}"${openAttr}>
+                        <details class="vde-folder" data-vde-fid="prose-${folder.id}" data-vde-prose-folder="${folder.id}"${forceOpenAttr}${openAttr}>
                             <summary class="vde-folder-sum">
                                 <span>${esc(folder.label)} (${list.length})</span>
                                 <span class="vde-mini-badge">${onCount > 0 ? ('已选 ' + onCount) : '▾'}</span>
@@ -266,7 +267,7 @@ function renderTab2Content(subId, uiLocalState) {
         return `
             <div class="vde-card">
                 <div class="vde-card-head"><span>人设床榻语态（12 款）</span><span class="vde-hint">已选 ${onCount} 项</span></div>
-                <details class="vde-folder" open>
+                <details class="vde-folder" data-vde-fid="voice-all" open>
                     <summary class="vde-folder-sum"><span>展开 12 款专属床榻语态 (UID 8..19)</span><span>▾</span></summary>
                     <div class="vde-folder-body vde-chip-wrap">
                         ${PERSONA_VOICES.map(v => renderUidChip(v.uid, v.label, `UID ${v.uid}`)).join('')}
@@ -291,7 +292,7 @@ function renderTab2Content(subId, uiLocalState) {
                     <button type="button" class="vde-btn-sm" data-vde-act="clear-contrast">归零 (${activeAxes})</button>
                 </div>
                 ${CONTRAST_AXES_GROUPS.map((grp, idx) => `
-                    <details class="vde-folder"${idx === 0 ? ' open' : ''}>
+                    <details class="vde-folder" data-vde-fid="contrast-${grp.id}"${idx === 0 ? ' open' : ''}>
                         <summary class="vde-folder-sum"><span>${esc(grp.label)} (${grp.axes.length} 轴)</span><span>▾</span></summary>
                         <div class="vde-folder-body">
                             ${grp.axes.map(ax => {
@@ -341,11 +342,35 @@ function renderTab2Content(subId, uiLocalState) {
     `;
 }
 
+function renderLiveTempoStatusStrip() {
+    const cs = getChatState();
+    const tempo = cs.lastTempoState || {};
+    const tierMap = {
+        lurk: '暗流潜伏',
+        interlude: '调味穿插',
+        push: '强推进',
+    };
+    const tierLabel = tierMap[tempo.tier] || '暗流潜伏';
+    const guideText = tempo.guidance && tempo.guidance.trim()
+        ? tempo.guidance.trim()
+        : '待首轮或手动判定';
+    return `
+        <div class="vde-tempo-strip">
+            <div class="vde-tempo-info">
+                <span class="vde-mini-badge is-lit">实时节奏：${esc(tierLabel)}</span>
+                <span class="vde-tempo-text">${esc(guideText)}</span>
+            </div>
+            <button type="button" class="vde-btn-sm" data-vde-act="eval-tempo-now">⚡ 重判节奏</button>
+        </div>
+    `;
+}
+
 function renderTab3Content(subId) {
     const s = getSettings();
     const u = s.uidStates;
     const p = s.systemParams;
     const ntrOn = Boolean(u[9435] || u[9436]);
+    const showApiTempo = s.runtimeMode !== 'worldbook';
 
     if (subId === 'systems') {
         return `
@@ -392,6 +417,7 @@ function renderTab3Content(subId) {
                         <button type="button" class="vde-chip${p.ntr.tempo === id ? ' is-on' : ''}" data-vde-act="set-sys-param" data-path="ntr.tempo" data-val="${id}">${lbl}</button>
                     `).join('')}
                 </div>
+                ${ntrOn && showApiTempo ? renderLiveTempoStatusStrip() : ''}
                 <div class="vde-sub-indent">
                     ${renderUidToggleRow(3, '台面克制伪装+文末幕后真相折叠', '双轨信息差体验 (UID 3)')}
                     ${renderUidToggleRow(9403, '伴侣未喂饱幽怨外溢联动', '空虚发酵与暗流寻补 (UID 9403)')}
@@ -424,6 +450,7 @@ function renderTab3Content(subId) {
                         <button type="button" class="vde-chip${p.ntl.stageLock === id ? ' is-on' : ''}" data-vde-act="set-sys-param" data-path="ntl.stageLock" data-val="${id}">${lbl}</button>
                     `).join('')}
                 </div>
+                ${u[9437] && showApiTempo ? renderLiveTempoStatusStrip() : ''}
                 <div class="vde-sub-indent">
                     <div class="vde-switch-row${p.ntl.cuckPresentBonus ? ' is-on' : ''}">
                         <div class="vde-row-txt"><div class="vde-row-title">苦主同场/隔门瞒天过海刺激加倍</div></div>
@@ -505,7 +532,7 @@ function renderTab3Content(subId) {
                 const l1On = Boolean(u[l1.uid]);
                 const subOn = l1.l2.filter(x => l1On && u[x.uid]).length;
                 return `
-                    <details class="vde-folder">
+                    <details class="vde-folder" data-vde-fid="pool-${l1.uid}">
                         <summary class="vde-folder-sum">
                             <span>${esc(l1.comment)} <span class="vde-uid-tag">${subOn}/${l1.l2.length}</span></span>
                             <button type="button" class="vde-toggle${l1On ? ' is-on' : ''}" data-vde-act="toggle-uid-stop" data-uid="${l1.uid}"></button>

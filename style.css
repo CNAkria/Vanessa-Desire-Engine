@@ -718,6 +718,31 @@
     gap: 5px;
 }
 
+.vde-tempo-strip {
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: var(--vde-bg);
+    border: 1px dashed var(--vde-accent-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.vde-tempo-info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.vde-tempo-text {
+    font-size: 10.5px;
+    color: var(--vde-muted);
+    line-height: 1.38;
+    word-break: break-word;
+}
+
 .vde-list {
     display: flex;
     flex-direction: column;
@@ -940,6 +965,15 @@
 
 /* ==================== Mobile Narrow Screen (360px ~ 430px Luker) ==================== */
 @media (max-width: 480px) {
+    .vde-bar-left, .vde-bar-right {
+        width: 100%;
+        justify-content: space-between;
+    }
+    .vde-qmod-btn {
+        min-width: 34px;
+        min-height: 34px;
+        padding: 0 6px;
+    }
     .vde-ac-split {
         grid-template-columns: 68px minmax(0, 1fr);
         height: 390px;

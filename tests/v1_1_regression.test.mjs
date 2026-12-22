@@ -368,6 +368,21 @@ await runTest(6, '双通道同步：挂载 V10 世界书精准改写 disable 且
         globalThis.fetch = prevFetch;
         mods.wbSync.setDetectedBookForTest('');
     }
+
+    // Case C: Invalid/unreachable bookName MUST report linked=false and fall back safely
+    const prevFetchBad = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+    try {
+        mods.wbSync.clearWorldbookSyncCache();
+        const s = mods.storage.getSettings();
+        s.boundWorldbookName = '不存在的无效书名_v999';
+        const badStatus = await mods.wbSync.detectAndBindV10Worldbook(true);
+        assert.equal(badStatus.linked, false, 'Unverified/failed worldbook fetch MUST report linked=false');
+        s.boundWorldbookName = '';
+    } finally {
+        globalThis.fetch = prevFetchBad;
+        mods.wbSync.setDetectedBookForTest('');
+    }
 });
 
 // =====================================================================
@@ -396,10 +411,23 @@ await runTest(7, '单开模块① 档案：28天四阶段生理周期、受孕�
     assert.ok(cs.unlockedAchievements.includes('ach_danger_creampie'));
     assert.ok(cs.unlockedAchievements.includes('ach_pregnant_mark'));
 
-    // Builtin achievement count >= 60 & keyword scan
-    assert.ok(mods.statusbar.getAllBuiltinAchievements().length >= 60);
+    // Builtin achievement count strictly === 64 & keyword scan
+    assert.equal(mods.statusbar.getAllBuiltinAchievements().length, 64, 'Builtin achievements count must equal exactly 64');
     const hits = mods.statusbar.scanTextForAchievements('她隔着黑丝轻轻用脚心夹弄，口中却仍咬住嘴唇不敢出声。');
     assert.ok(hits.length >= 2);
+
+    // applyStatusUpdatePayload must NOT overwrite existing dossier fields with empty strings
+    dossier.surface.attitudeToUser = '表面冷淡克制';
+    dossier.inner.secretDesire = '暗自期待独处';
+    mods.statusbar.applyStatusUpdatePayload({
+        character: '希尔薇娅',
+        surface: { attitudeToUser: '', title: '酒馆女主人' },
+        inner: { secretDesire: '   ', coreFetish: '足袜压迫' },
+    });
+    assert.equal(dossier.surface.attitudeToUser, '表面冷淡克制', 'Empty string in payload must NOT erase existing attitudeToUser');
+    assert.equal(dossier.surface.title, '酒馆女主人');
+    assert.equal(dossier.inner.secretDesire, '暗自期待独处', 'Whitespace string in payload must NOT erase existing secretDesire');
+    assert.equal(dossier.inner.coreFetish, '足袜压迫');
 });
 
 // =====================================================================
@@ -529,6 +557,76 @@ await runTest(11, '单开模块⑤ 帷幕：parallel_world 清洗归档与梵妮
     } finally {
         globalThis.SillyTavern = prevST;
     }
+
+    // Lossless DOM scrub assertion: sw-void-core-dock identity & event listener remain 100% intact
+    const makeDomNode = (nodeType, tagName, init = {}) => {
+        const n = {
+            nodeType,
+            tagName: tagName || '',
+            className: init.className || '',
+            attrs: { ...(init.attrs || {}) },
+            nodeValue: init.nodeValue ?? '',
+            childNodes: [],
+            parentNode: null,
+            parentElement: null,
+            _listeners: {},
+            get children() { return this.childNodes.filter(c => c.nodeType === 1); },
+            get textContent() {
+                if (this.nodeType === 3) return this.nodeValue;
+                return this.childNodes.map(c => c.textContent).join('');
+            },
+            hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k); },
+            appendChild(c) {
+                c.parentNode = this;
+                c.parentElement = this;
+                this.childNodes.push(c);
+                return c;
+            },
+            remove() {
+                if (this.parentNode) {
+                    const idx = this.parentNode.childNodes.indexOf(this);
+                    if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
+                    this.parentNode = null;
+                    this.parentElement = null;
+                }
+            },
+            addEventListener(ev, fn) { this._listeners[ev] = fn; },
+            querySelector(sel) {
+                if (sel === '.mes_text') return this.childNodes.find(c => c.className === 'mes_text') || null;
+                return null;
+            },
+        };
+        return n;
+    };
+
+    const mesRoot = makeDomNode(1, 'DIV', { className: 'mes' });
+    const mesText = makeDomNode(1, 'DIV', { className: 'mes_text' });
+    const proseP = makeDomNode(1, 'P');
+    proseP.appendChild(makeDomNode(3, '', { nodeValue: '正文保持完整。<parallel_world>门外传来了轻微脚步声。</parallel_world>' }));
+    const rawTagEl = makeDomNode(1, 'PARALLEL_WORLD');
+    rawTagEl.appendChild(makeDomNode(3, '', { nodeValue: '楼下大厅一片寂静。' }));
+    const emptyWrapP = makeDomNode(1, 'P');
+    emptyWrapP.appendChild(rawTagEl);
+
+    const swDockNode = makeDomNode(1, 'DIV', { className: 'sw-void-core-dock', attrs: { 'data-sw-void-core': '1' } });
+    let swClicked = false;
+    swDockNode.addEventListener('click', () => { swClicked = true; });
+    swDockNode.appendChild(makeDomNode(3, '', { nodeValue: '<parallel_world>保留保护区文本不被误删</parallel_world>' }));
+
+    mesText.appendChild(proseP);
+    mesText.appendChild(emptyWrapP);
+    mesText.appendChild(swDockNode);
+    mesRoot.appendChild(mesText);
+
+    const scrubbed = mods.events.stripParallelTagFromFloorDom(mesRoot);
+    assert.equal(scrubbed, true, 'stripParallelTagFromFloorDom should report true when tags are cleaned');
+    assert.equal(proseP.textContent, '正文保持完整。');
+    assert.equal(mesText.childNodes.includes(emptyWrapP), false, 'Empty <p> wrapper after tag removal should be removed');
+    const survivingSw = mesText.childNodes.find(c => c.className === 'sw-void-core-dock');
+    assert.strictEqual(survivingSw, swDockNode, 'sw-void-core-dock object reference MUST stay === identical');
+    assert.equal(typeof survivingSw._listeners.click, 'function', 'sw-void-core-dock listener must remain intact');
+    survivingSw._listeners.click();
+    assert.equal(swClicked, true, 'sw-void-core-dock click handler must still fire');
 });
 
 // =====================================================================

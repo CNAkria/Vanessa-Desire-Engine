@@ -8,6 +8,7 @@ const bookDataCache = new Map(); // bookName -> { ts, data }
 const CACHE_TTL_MS = 60 * 1000;
 
 let detectedBookName = '';
+let verifiedBookLoaded = false;
 let knownWorldNames = [];
 let worldbookSyncedUids = new Set();
 
@@ -36,20 +37,22 @@ export function getBoundWorldbookStatus() {
     const s = getSettings();
     const bound = detectedBookName || s.boundWorldbookName || '';
     return {
-        linked: Boolean(bound),
-        bookName: bound,
+        linked: Boolean(bound && verifiedBookLoaded),
+        bookName: verifiedBookLoaded ? bound : '',
+        configuredBookName: bound,
         knownWorldNames: [...knownWorldNames],
-        syncedUidCount: worldbookSyncedUids.size,
+        syncedUidCount: verifiedBookLoaded ? worldbookSyncedUids.size : 0,
     };
 }
 
 export function isUidActiveInMountedWorldbook(uid) {
-    return Boolean(detectedBookName) && worldbookSyncedUids.has(Number(uid));
+    return Boolean(detectedBookName && verifiedBookLoaded) && worldbookSyncedUids.has(Number(uid));
 }
 
 export function clearWorldbookSyncCache() {
     bookDataCache.clear();
     worldbookSyncedUids.clear();
+    verifiedBookLoaded = false;
 }
 
 export async function discoverWorldbookNames(force = false) {
@@ -115,6 +118,31 @@ export async function discoverWorldbookNames(force = false) {
     return knownWorldNames;
 }
 
+function discoverActiveWorldbookCandidates() {
+    const active = [];
+    const seen = new Set();
+    const add = (raw) => {
+        const clean = String(raw || '').trim();
+        if (clean && clean !== '--- None ---' && clean !== 'None' && !seen.has(clean)) {
+            seen.add(clean);
+            active.push(clean);
+        }
+    };
+
+    if (typeof document !== 'undefined') {
+        document.querySelectorAll('#world_info option:checked').forEach(opt => {
+            add(opt.textContent || opt.value);
+        });
+    }
+
+    const ctx = getSTContext();
+    if (ctx && Array.isArray(ctx.characters) && ctx.characterId !== undefined && ctx.characterId !== null) {
+        const charBook = ctx.characters[ctx.characterId]?.data?.extensions?.world;
+        if (charBook) add(charBook);
+    }
+    return active;
+}
+
 export async function detectAndBindV10Worldbook(force = false) {
     const s = getSettings();
     const list = await discoverWorldbookNames(force);
@@ -124,13 +152,20 @@ export async function detectAndBindV10Worldbook(force = false) {
         const found = list.find(n => n === manual || normalizeBookName(n) === normalizeBookName(manual));
         detectedBookName = found || manual;
     } else {
-        const autoMatch = list.find(n => isV10WorldbookName(n));
-        detectedBookName = autoMatch || '';
+        const activeCandidates = discoverActiveWorldbookCandidates();
+        const activeMatch = activeCandidates.find(n => isV10WorldbookName(n));
+        const fallbackMatch = list.find(n => isV10WorldbookName(n));
+        detectedBookName = activeMatch || fallbackMatch || '';
     }
 
     if (detectedBookName) {
-        await pullStatesFromWorldbook(detectedBookName, force).catch(() => {});
+        const ok = await pullStatesFromWorldbook(detectedBookName, force).catch(() => false);
+        if (!ok) {
+            verifiedBookLoaded = false;
+            worldbookSyncedUids.clear();
+        }
     } else {
+        verifiedBookLoaded = false;
         worldbookSyncedUids.clear();
     }
     return getBoundWorldbookStatus();
@@ -144,16 +179,20 @@ export async function fetchWorldbookData(bookName, force = false) {
     }
     if (typeof fetch !== 'function') return null;
 
-    const resp = await fetch('/api/worldinfo/get', {
-        method: 'POST',
-        headers: getRequestHeadersSafe(),
-        body: JSON.stringify({ name: bookName }),
-    });
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    if (!data || typeof data !== 'object' || !data.entries) return null;
-    bookDataCache.set(bookName, { ts: Date.now(), data });
-    return data;
+    try {
+        const resp = await fetch('/api/worldinfo/get', {
+            method: 'POST',
+            headers: getRequestHeadersSafe(),
+            body: JSON.stringify({ name: bookName }),
+        });
+        if (!resp.ok) return null;
+        const data = await resp.json();
+        if (!data || typeof data !== 'object' || !data.entries || Object.keys(data.entries).length === 0) return null;
+        bookDataCache.set(bookName, { ts: Date.now(), data });
+        return data;
+    } catch {
+        return null;
+    }
 }
 
 export async function saveWorldbookData(bookName, data) {
@@ -196,11 +235,20 @@ function findEntryRecord(entries, uid) {
 }
 
 export async function pullStatesFromWorldbook(bookName = detectedBookName, force = false) {
-    if (!bookName) return false;
+    if (!bookName) {
+        verifiedBookLoaded = false;
+        worldbookSyncedUids.clear();
+        return false;
+    }
     const data = await fetchWorldbookData(bookName, force);
-    if (!data || !data.entries) return false;
+    if (!data || !data.entries) {
+        verifiedBookLoaded = false;
+        worldbookSyncedUids.clear();
+        return false;
+    }
 
     const s = getSettings();
+    verifiedBookLoaded = true;
     worldbookSyncedUids.clear();
     for (const uidStr of Object.keys(s.uidStates)) {
         const uid = Number(uidStr);
@@ -244,14 +292,18 @@ export async function applyUidUpdates(updatesMap, options = {}) {
 
     const targetBook = detectedBookName || s.boundWorldbookName;
     if (!targetBook) {
+        verifiedBookLoaded = false;
         worldbookSyncedUids.clear();
         return { ok: true, syncedToWorldbook: false, updated: safeUpdates };
     }
 
     const data = await fetchWorldbookData(targetBook, false);
     if (!data || !data.entries) {
+        verifiedBookLoaded = false;
+        worldbookSyncedUids.clear();
         return { ok: true, syncedToWorldbook: false, updated: safeUpdates };
     }
+    verifiedBookLoaded = true;
 
     let mutated = false;
     for (const [k, wantEnable] of Object.entries(safeUpdates)) {
@@ -357,9 +409,10 @@ export async function pushAllSettingsToWorldbook() {
     return applyUidUpdates(s.uidStates, { redLockConfirmed: true });
 }
 
-export function setDetectedBookForTest(bookName) {
+export function setDetectedBookForTest(bookName, verified = false) {
     detectedBookName = String(bookName || '');
-    if (!detectedBookName) {
+    verifiedBookLoaded = Boolean(detectedBookName && verified);
+    if (!verifiedBookLoaded) {
         worldbookSyncedUids.clear();
     }
 }

@@ -86,6 +86,7 @@ export const ACHIEVEMENT_GROUPS = [
             { id: 'ach_panties_fill', name: '满溢穿回', desc: '在贴身内裤中留痕并要求重新穿回掩饰', kw: ['射在内裤', '湿漉漉穿回'] },
             { id: 'ach_latex_gloss', name: '漆皮流光', desc: '在紧身漆皮或乳胶反光包裹下贴身纠缠', kw: ['乳胶衣', '漆皮', '拉链'] },
             { id: 'ach_maid_apron', name: '蕾丝侍奉', desc: '身着精致女仆装或制服完成专属侍奉', kw: ['女仆装', '水手服', '兔女郎'] },
+            { id: 'ach_barefoot_ankle', name: '雪踝轻握', desc: '单手扣紧纤细脚踝将足背抬至唇边细细摩挲', kw: ['握住脚踝', '脚踝', '足背'] },
         ],
     },
     {
@@ -262,35 +263,62 @@ export function addCalendarEvent({ dateLabel, place, partner, summary, status = 
     return ev;
 }
 
+const EXCL_STRIP_RE = /[\uFF01\u0021]/g;
+
+function mergeNonEmptyFields(target, patch) {
+    if (!target || !patch || typeof patch !== 'object') return;
+    for (const [k, raw] of Object.entries(patch)) {
+        if (raw === null || raw === undefined) continue;
+        if (typeof raw === 'string') {
+            const clean = raw.replace(EXCL_STRIP_RE, '').trim();
+            if (!clean) continue;
+            target[k] = clean;
+        } else if (typeof raw === 'number' && Number.isFinite(raw)) {
+            target[k] = raw;
+        } else if (typeof raw === 'boolean') {
+            target[k] = raw;
+        }
+    }
+}
+
 /**
  * Parse optional hidden status micro-tags emitted by main prose AI:
  * <vde_status_update>{"character":"...","sanityDelta":-5,"bodyParts":{"胸部乳尖":{"level":2,"current":"..."}},"calendar":{...}}</vde_status_update>
  */
 export function applyStatusUpdatePayload(payload) {
     if (!payload || typeof payload !== 'object') return false;
-    const charName = String(payload.character || '').trim();
+    const charName = String(payload.character || '').replace(EXCL_STRIP_RE, '').trim();
     const dossier = ensureCharacterDossier(charName || undefined);
 
     if (payload.surface && typeof payload.surface === 'object') {
-        Object.assign(dossier.surface, payload.surface);
+        mergeNonEmptyFields(dossier.surface, payload.surface);
+        if (typeof dossier.surface.sanityDefense === 'number') {
+            dossier.surface.sanityDefense = Math.max(0, Math.min(100, Math.round(dossier.surface.sanityDefense)));
+        }
     }
     if (payload.inner && typeof payload.inner === 'object') {
-        Object.assign(dossier.inner, payload.inner);
+        mergeNonEmptyFields(dossier.inner, payload.inner);
     }
     if (typeof payload.sanityDelta === 'number' && Number.isFinite(payload.sanityDelta)) {
         dossier.surface.sanityDefense = Math.max(0, Math.min(100, Math.round(dossier.surface.sanityDefense + payload.sanityDelta)));
     }
     if (payload.purity && typeof payload.purity === 'object') {
-        Object.assign(dossier.purity, payload.purity);
+        mergeNonEmptyFields(dossier.purity, payload.purity);
     }
     if (payload.bodyParts && typeof payload.bodyParts === 'object') {
         for (const [part, patch] of Object.entries(payload.bodyParts)) {
             if (dossier.bodyParts[part] && patch && typeof patch === 'object') {
-                if (patch.level !== undefined) {
-                    dossier.bodyParts[part].level = Math.max(0, Math.min(5, Number(patch.level) || 0));
+                if (patch.level !== undefined && patch.level !== null && patch.level !== '') {
+                    const lv = Number(patch.level);
+                    if (Number.isFinite(lv)) {
+                        dossier.bodyParts[part].level = Math.max(0, Math.min(5, Math.round(lv)));
+                    }
                 }
-                if (patch.current) {
-                    dossier.bodyParts[part].current = String(patch.current).slice(0, 120);
+                if (typeof patch.current === 'string') {
+                    const cleanCur = patch.current.replace(EXCL_STRIP_RE, '').trim();
+                    if (cleanCur) {
+                        dossier.bodyParts[part].current = cleanCur.slice(0, 120);
+                    }
                 }
             }
         }
@@ -298,17 +326,20 @@ export function applyStatusUpdatePayload(payload) {
     if (typeof payload.advanceCycleDays === 'number' && payload.advanceCycleDays > 0) {
         advanceCycleDay(dossier.name, payload.advanceCycleDays);
     }
-    if (payload.calendar && payload.calendar.summary) {
+    if (payload.calendar && typeof payload.calendar.summary === 'string' && payload.calendar.summary.trim()) {
         addCalendarEvent({
-            dateLabel: payload.calendar.dateLabel || '本轮剧情',
-            place: payload.calendar.place || '',
-            partner: payload.calendar.partner || dossier.name,
-            summary: payload.calendar.summary,
+            dateLabel: String(payload.calendar.dateLabel || '本轮剧情').replace(EXCL_STRIP_RE, ''),
+            place: String(payload.calendar.place || '').replace(EXCL_STRIP_RE, ''),
+            partner: String(payload.calendar.partner || dossier.name).replace(EXCL_STRIP_RE, ''),
+            summary: payload.calendar.summary.replace(EXCL_STRIP_RE, ''),
             status: payload.calendar.status || 'done',
         });
     }
     if (Array.isArray(payload.achievements)) {
-        payload.achievements.forEach(id => unlockAchievement(String(id)));
+        payload.achievements.forEach(id => {
+            const cleanId = String(id || '').trim();
+            if (cleanId) unlockAchievement(cleanId);
+        });
     }
     saveChatState();
     return true;
