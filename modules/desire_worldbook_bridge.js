@@ -118,6 +118,17 @@ function getActiveWorldbookCandidates() {
         if (activeChar?.data?.extensions?.world) push(activeChar.data.extensions.world);
         if (activeChar?.world_info_id) push(activeChar.world_info_id);
         if (ctx.chatMetadata?.world_info) push(ctx.chatMetadata.world_info);
+        if (typeof ctx.getCharaAuxWorlds === 'function') {
+            try {
+                const fileName = typeof ctx.getCharaFilename === 'function'
+                    ? ctx.getCharaFilename(ctx.characterId)
+                    : String(activeChar?.avatar || '').replace(/\.[^.]+$/, '');
+                const aux = ctx.getCharaAuxWorlds(fileName);
+                if (Array.isArray(aux)) aux.forEach(push);
+            } catch { /* ignore */ }
+        }
+        const liveGlobal = ctx.chatWorldInfo?.globalSelection;
+        if (Array.isArray(liveGlobal)) liveGlobal.forEach(push);
         const wiGlobal = ctx.extensionSettings?.world_info?.globalSelect;
         if (Array.isArray(wiGlobal)) wiGlobal.forEach(push);
     }
@@ -125,9 +136,11 @@ function getActiveWorldbookCandidates() {
     return out;
 }
 
-export function clearDesireWorldbookCache() {
+export function clearDesireWorldbookCache({ resetBinding = false } = {}) {
     bookCache.clear();
-    verifiedBookLoaded = false;
+    if (resetBinding) {
+        verifiedBookLoaded = false;
+    }
 }
 
 export function getDesireWorldbookStatus() {
@@ -210,6 +223,19 @@ async function emitWorldInfoRefresh(bookName, data) {
 export async function saveDesireWorldbookData(bookName, data) {
     const target = String(bookName || '').trim();
     if (!target || !data || typeof data !== 'object' || !data.entries) return false;
+
+    const ctx = getSTContext();
+    if (ctx && typeof ctx.saveWorldInfo === 'function') {
+        try {
+            await ctx.saveWorldInfo(target, data, true);
+            bookCache.set(target, { ts: Date.now(), data });
+            await emitWorldInfoRefresh(target, data);
+            return true;
+        } catch {
+            // Fall through to direct HTTP /api/worldinfo/edit
+        }
+    }
+
     if (typeof fetch !== 'function') return false;
 
     try {
@@ -309,14 +335,35 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
 }
 
 /**
- * Sync built-in worldbook global activation with engine master toggle in real SillyTavern environments.
+ * Sync built-in worldbook global activation with engine master toggle in real SillyTavern / Luker environments.
  */
-export function syncBuiltinWorldbookGlobalActivation(enabled = true) {
+export async function syncBuiltinWorldbookGlobalActivation(enabled = true) {
     if (!verifiedBookLoaded || !detectedBookName) return false;
     const targetName = detectedBookName;
     let touched = false;
 
     const ctx = getSTContext();
+    if (ctx?.worldInfoEntry && typeof ctx.worldInfoEntry.setGlobalSelection === 'function') {
+        try {
+            // If enabling built-in worldbook, also cleanly unselect any legacy external V10 NSFW book from globalSelection to avoid double firing
+            if (enabled && targetName === BUILTIN_WORLDBOOK_NAME && Array.isArray(ctx.chatWorldInfo?.globalSelection)) {
+                for (const gName of [...ctx.chatWorldInfo.globalSelection]) {
+                    if (gName && gName !== targetName && scoreDesireWorldbookName(gName) >= 55) {
+                        await ctx.worldInfoEntry.setGlobalSelection(gName, false, { save: false, refreshList: false });
+                    }
+                }
+            }
+            const changed = await ctx.worldInfoEntry.setGlobalSelection(targetName, Boolean(enabled), {
+                save: true,
+                refreshList: true,
+            });
+            if (changed) touched = true;
+            return touched || Boolean(Array.isArray(ctx.chatWorldInfo?.globalSelection) && ctx.chatWorldInfo.globalSelection.includes(targetName) === Boolean(enabled));
+        } catch {
+            // Fall through to legacy DOM / extensionSettings fallback
+        }
+    }
+
     const globalSelect = ctx?.extensionSettings?.world_info?.globalSelect;
     if (Array.isArray(globalSelect)) {
         const idx = globalSelect.indexOf(targetName);
@@ -396,7 +443,7 @@ export async function setManualDesireWorldbook(bookName) {
     if (!userState.desireEngine) return getDesireWorldbookStatus();
     userState.desireEngine.boundWorldbookName = String(bookName || '').trim();
     saveState();
-    clearDesireWorldbookCache();
+    clearDesireWorldbookCache({ resetBinding: true });
     return detectAndBindDesireWorldbook({ forceRefresh: true });
 }
 

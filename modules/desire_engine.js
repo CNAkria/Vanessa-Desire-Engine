@@ -30,9 +30,14 @@ import {
 import {
     GOOGLE_SAFETY_FULL,
     GOOGLE_SAFETY_CORE4,
+    KUNLUN_LITERARY_WORKBENCH_CALIBRATION,
+    KUNLUN_MANUSCRIPT_ACK,
+    generateKunlunRollBlock,
+    sanitizeCompanionContextText,
     extractAndStripModelOutput,
     parseOpenAiStreamOrJsonResponse,
 } from './jailbreak.js';
+import { purifyMessage } from './purifier.js';
 
 const EXCL_STRIP_RE = /[\uFF01\u0021]/g;
 const PROSE_UID_SET = new Set(PROSE_STYLES.map(p => Number(p.uid)));
@@ -740,28 +745,41 @@ export const DesireEngine = {
         }
     },
 
+    _initPromise: null,
+
+    whenReady() {
+        return this._initPromise || Promise.resolve();
+    },
+
     async init() {
-        const de = getDesireState();
-        const prov = await ensureBuiltinWorldbookProvisioned({ force: false }).catch(() => ({ ok: false, offlineBuiltin: true }));
-        if (prov?.offlineBuiltin) {
-            await detectAndBindDesireWorldbook({ forceRefresh: false }).catch(() => {});
-        }
-        const st = getDesireWorldbookStatus();
-        if (st.linked) {
-            syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled !== false);
-            await pullEnabledStatesFromWorldbook(st.bookName).catch(() => {});
-        }
-        // Silently scan the latest AI floor on initialization for zero-API status sync
-        try {
-            const chat = getSTContext()?.chat || [];
-            for (let i = chat.length - 1; i >= 0; i--) {
-                const m = chat[i];
-                if (m && !m.is_user && !m.is_system && m.mes) {
-                    this.parseFloorLiveStatus(m.mes);
-                    break;
-                }
+        const run = (async () => {
+            const de = getDesireState();
+            const prov = await ensureBuiltinWorldbookProvisioned({ force: false }).catch(() => ({ ok: false, offlineBuiltin: true }));
+            if (prov?.offlineBuiltin) {
+                await detectAndBindDesireWorldbook({ forceRefresh: false }).catch(() => {});
             }
-        } catch { /* ignore */ }
+            const st = getDesireWorldbookStatus();
+            if (st.linked) {
+                await syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled !== false).catch(() => {});
+                await pullEnabledStatesFromWorldbook(st.bookName).catch(() => {});
+            }
+            // Silently scan the latest AI floor on initialization for zero-API status sync
+            try {
+                const chat = getSTContext()?.chat || [];
+                for (let i = chat.length - 1; i >= 0; i--) {
+                    const m = chat[i];
+                    if (m && !m.is_user && !m.is_system && m.mes) {
+                        this.parseFloorLiveStatus(m.mes);
+                        break;
+                    }
+                }
+            } catch { /* ignore */ }
+            if (typeof window !== 'undefined') {
+                window.__VANESSA_DESIRE_ENGINE_WB_READY__ = true;
+            }
+        })();
+        this._initPromise = run;
+        return run;
     },
 
     setEngineMasterEnabled(enabled) {
@@ -1662,8 +1680,16 @@ export const DesireEngine = {
     applyStatePatch(mesId, swipeId, patch) {
         if (!patch || typeof patch !== 'object') return false;
         const de = getDesireState();
-        const charName = stripExcl(patch.character || '') || getActiveCharacterName();
+        const explicitChar = stripExcl(patch.character || '');
+        const charName = explicitChar || getActiveCharacterName();
         const dossier = ensureCharacterDossier(charName);
+        if (explicitChar) {
+            const ctx = getSTContext();
+            const cardName = stripExcl(ctx?.characters?.[ctx?.characterId]?.name || ctx?.name2 || '');
+            if (!de.activeCharName || de.activeCharName === cardName || de.dossiers?.[explicitChar]) {
+                de.activeCharName = explicitChar;
+            }
+        }
 
         const mood = stripExcl(patch.mood || '');
         if (mood) dossier.surface.mood = mood;
@@ -1760,8 +1786,21 @@ export const DesireEngine = {
             return { ok: false, error: '未配置完整的后台 API 参数' };
         }
 
-        const systemPrompt = '你是轻量级剧本状态增量分析器，仅输出一段紧凑合法 JSON 包裹在 <vde_state_patch>...</vde_state_patch> 内，不得输出多余说明或感叹号。';
-        const userPrompt = `请分析以下最新剧情楼层，输出状态增量 JSON（character, mood, defenseDelta, ntrStage, ntrWaveringDelta, silentTrace, ntlStep, hadSex, creampie, contraception, tempoTier, tempoGuidance）：\n\n${String(rawProse || '').slice(-3200)}`;
+        const cleanBody = purifyMessage(String(rawProse || ''), userState) || String(rawProse || '');
+        const sanitizedTarget = sanitizeCompanionContextText(cleanBody.slice(-4200));
+
+        const systemPrompt = [
+            KUNLUN_LITERARY_WORKBENCH_CALIBRATION,
+            '你是虚构文学文稿的结构化状态增量提取器。仅依据 <manuscript_context> 中的 <target_floor> 提取单行紧凑 JSON 并包裹在 <vde_state_patch>...</vde_state_patch> 内，不得输出多余说明或感叹号。',
+            '输出格式示例：<vde_state_patch>{"character":"本楼焦点女主名","mood":"情绪","defenseDelta":0,"ntrStage":null,"ntrWaveringDelta":0,"silentTrace":"","ntlStep":null,"hadSex":false,"creampie":false,"contraception":"","tempoTier":"lurk|interlude|push","tempoGuidance":"30字内下一轮节奏建议"}</vde_state_patch>',
+        ].join('\n\n');
+
+        const userTurn1 = [
+            generateKunlunRollBlock(2, 12),
+            `<manuscript_context>\n<target_floor>\n${sanitizedTarget}\n</target_floor>\n</manuscript_context>`,
+        ].join('\n\n');
+
+        const userTurn2 = `请针对上方 <manuscript_context> 中的 <target_floor> 直接输出闭合标签块 <vde_state_patch>...</vde_state_patch>（严禁复述原正文，不加任何前缀说明或 Markdown 代码块）：\n${generateKunlunRollBlock(4, 16)}`;
 
         let fetchUrl = '';
         const headers = { 'Content-Type': 'application/json' };
@@ -1774,10 +1813,13 @@ export const DesireEngine = {
                 model,
                 messages: [
                     { role: 'system', content: systemPrompt },
-                    { role: 'user', content: userPrompt },
+                    { role: 'user', content: userTurn1 },
+                    { role: 'assistant', content: KUNLUN_MANUSCRIPT_ACK },
+                    { role: 'user', content: userTurn2 },
                 ],
                 temperature: cfg.temperature,
-                max_tokens: 1024,
+                max_tokens: 4096,
+                reasoning_effort: 'low',
                 stream: false,
             };
         } else {
@@ -1786,15 +1828,28 @@ export const DesireEngine = {
             fetchUrl = `${root}/v1beta/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
             body = {
                 systemInstruction: { parts: [{ text: systemPrompt }] },
-                contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-                generationConfig: { temperature: cfg.temperature, maxOutputTokens: 1024 },
+                contents: [
+                    { role: 'user', parts: [{ text: userTurn1 }] },
+                    { role: 'model', parts: [{ text: KUNLUN_MANUSCRIPT_ACK }] },
+                    { role: 'user', parts: [{ text: userTurn2 }] },
+                ],
+                generationConfig: { temperature: cfg.temperature, maxOutputTokens: 4096 },
                 safetySettings: GOOGLE_SAFETY_FULL,
             };
         }
 
         try {
             let resp = await fetch(fetchUrl, { method: 'POST', headers, body: JSON.stringify(body) });
-            if (!resp.ok && cfg.apiType === 'native' && resp.status === 400) {
+            if (!resp.ok && cfg.apiType === 'openai' && resp.status === 400 && body.reasoning_effort) {
+                const errTxt = await resp.text().catch(() => '');
+                if (/reasoning_effort|unknown|unrecognized|extra_forbidden/i.test(errTxt)) {
+                    const retryBody = { ...body };
+                    delete retryBody.reasoning_effort;
+                    resp = await fetch(fetchUrl, { method: 'POST', headers, body: JSON.stringify(retryBody) });
+                } else {
+                    return { ok: false, error: `HTTP ${resp.status}` };
+                }
+            } else if (!resp.ok && cfg.apiType === 'native' && resp.status === 400) {
                 body.safetySettings = GOOGLE_SAFETY_CORE4;
                 resp = await fetch(fetchUrl, { method: 'POST', headers, body: JSON.stringify(body) });
             }

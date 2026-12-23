@@ -10,8 +10,8 @@ import { FastChannel, getFastChannelRecord } from './fast_channel.js';
 import { ProseColorizer } from './prose_colorizer.js';
 import { OptionDock } from './option_dock.js';
 import { detectLegacyPresetRendererActive } from './legacy_guard.js';
-import { DesireEngine } from './desire_engine.js';
-import { clearDesireWorldbookCache } from './desire_worldbook_bridge.js';
+import { DesireEngine, getDesireState } from './desire_engine.js';
+import { clearDesireWorldbookCache, syncBuiltinWorldbookGlobalActivation } from './desire_worldbook_bridge.js';
 import { syncDesirePrompts, clearDesirePrompts } from './desire_prompt_composer.js';
 
 export const THOUGHT_FOLD_PROMPT_KEY = 'sigea_world_thought_fold';
@@ -176,6 +176,7 @@ export const EventManager = {
             this.isGenerating = false;
             clearWorldbookCache();
             clearDesireWorldbookCache();
+            syncBuiltinWorldbookGlobalActivation(getDesireState().engineMasterEnabled !== false).catch?.(() => {});
             assistantManager.clearAutoEvaluatedSwipes();
             FastChannel.clearCompletedFloors();
             syncThoughtFoldPrompt();

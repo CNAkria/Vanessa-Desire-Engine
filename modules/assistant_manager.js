@@ -576,6 +576,11 @@ export const assistantManager = {
             seatModeOverride = null,
         } = {}
     ) {
+        const apiCfg = this.getApiConfig();
+        if (!String(apiCfg?.apiKey || '').trim() || !String(apiCfg?.baseUrl || '').trim()) {
+            if (!isAuto) this.notify('请先在设置中填写插件 API Key 与接口地址。', 'warning');
+            return null;
+        }
         await loadSigeaSeed();
         const ctx = getSTContext();
         const chat = ctx?.chat || [];

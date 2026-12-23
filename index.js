@@ -180,6 +180,7 @@ export function clean() {
     booted = false;
     if (typeof window !== 'undefined') {
         delete window.__VANESSA_DESIRE_ENGINE_INITIALIZED__;
+        delete window.__VANESSA_DESIRE_ENGINE_WB_READY__;
         if (window.SigeaWorld === window.VanessaDesireEngine) {
             delete window.SigeaWorld;
             delete window.__SIGEA_WORLD_INITIALIZED__;

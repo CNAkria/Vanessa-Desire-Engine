@@ -842,6 +842,7 @@ export const FastChannel = {
                 annotatedHash: proseHash,
                 origProseLength: origProse.length,
                 model: apiConfig.model,
+                ...(vdeStatePatch ? { vdeStatePatch } : {}),
             };
 
             if (wantColorize) {

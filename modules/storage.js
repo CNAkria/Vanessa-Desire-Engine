@@ -269,6 +269,22 @@ export function validateState() {
     } else {
         g.apiConfig = { ...DEFAULT_API_CONFIG, ...g.apiConfig };
     }
+    // One-time seamless read-only API config inheritance from legacy sigea_world on initial migration only
+    if (!g._legacyApiMigrated) {
+        g._legacyApiMigrated = true;
+        if (!String(g.apiConfig.apiKey || '').trim()) {
+            const legacyGlobal = getSTContext()?.extensionSettings?.[LEGACY_SIGEA_SETTINGS_KEY]?.global;
+            if (legacyGlobal?.apiConfig?.apiKey) {
+                g.apiConfig = { ...DEFAULT_API_CONFIG, ...cloneDeep(legacyGlobal.apiConfig) };
+            }
+            if (!g.fastChannelApiConfig?.apiKey && legacyGlobal?.fastChannelApiConfig?.apiKey) {
+                g.fastChannelApiConfig = { ...DEFAULT_FAST_CHANNEL_API_CONFIG, ...cloneDeep(legacyGlobal.fastChannelApiConfig) };
+            }
+            if ((!Array.isArray(g.apiPresets) || g.apiPresets.length === 0) && Array.isArray(legacyGlobal?.apiPresets) && legacyGlobal.apiPresets.length > 0) {
+                g.apiPresets = cloneDeep(legacyGlobal.apiPresets);
+            }
+        }
+    }
 
     if (!Array.isArray(g.apiPresets)) g.apiPresets = [];
     if (!Array.isArray(g.purifierPresets)) g.purifierPresets = [];
