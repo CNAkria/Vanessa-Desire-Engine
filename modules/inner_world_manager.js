@@ -22,6 +22,34 @@ function getPointerCoords(e) {
  * 里世界管理器 (Inner World Manager)
  * 负责管理数据可视化矩阵，以及与酒馆数据库插件的交互
  */
+function resolveSameOriginParentWindow() {
+    if (typeof window === 'undefined') return null;
+    try {
+        if (window.parent && window.parent !== window) {
+            // Probe cross-origin access safely; throws SecurityError in sandboxed webview iframes
+            void window.parent.location.href;
+            return window.parent;
+        }
+    } catch {
+        // Cross-origin parent frame (e.g. Antigravity Sandbox Workbench iframe) — fall back to window
+    }
+    return window;
+}
+
+function getSafeAcuApi() {
+    if (typeof window === 'undefined') return null;
+    try {
+        if (window.AutoCardUpdaterAPI) return window.AutoCardUpdaterAPI;
+    } catch { /* ignore */ }
+    const pw = resolveSameOriginParentWindow();
+    if (pw && pw !== window) {
+        try {
+            if (pw.AutoCardUpdaterAPI) return pw.AutoCardUpdaterAPI;
+        } catch { /* ignore */ }
+    }
+    return null;
+}
+
 export const InnerWorldManager = {
     activeTableId: 'dashboard', // 默认展示仪表盘
     isDashCollapsed: true, // 注入看板默认折叠
@@ -59,8 +87,7 @@ export const InnerWorldManager = {
      * 获取外部数据库数据
      */
     getExternalDB() {
-        const w = window.parent || window;
-        const api = w.AutoCardUpdaterAPI || window.AutoCardUpdaterAPI;
+        const api = getSafeAcuApi();
         return (api && api.exportTableAsJson) ? api.exportTableAsJson() : null;
     },
 
@@ -722,8 +749,7 @@ export const InnerWorldManager = {
                     e.stopPropagation();
                     if (window.toastr) window.toastr.info('正在唤醒原生编辑器...');
                     
-                    const w = window.parent || window;
-                    const api = w.AutoCardUpdaterAPI || window.AutoCardUpdaterAPI;
+                    const api = getSafeAcuApi();
                     
                     if (api && api.openVisualizer) {
                         api.openVisualizer();
@@ -740,8 +766,7 @@ export const InnerWorldManager = {
         }
 
         const syncCoreLogic = async () => {
-             const w = window.parent || window;
-             const api = w.AutoCardUpdaterAPI || window.AutoCardUpdaterAPI;
+             const api = getSafeAcuApi();
              
              showStatusMethod?.("正在重构变量链路...", "var(--l-main)");
              
@@ -1116,8 +1141,7 @@ export const InnerWorldManager = {
      * 保存数据到外部数据库
      */
     async saveToDB(tableData) {
-        const w = window.parent || window;
-        const api = w.AutoCardUpdaterAPI || window.AutoCardUpdaterAPI;
+        const api = getSafeAcuApi();
         if (api && api.importTableAsJson) {
             return await api.importTableAsJson(JSON.stringify(tableData));
         }
@@ -1141,9 +1165,10 @@ export const InnerWorldManager = {
         });
 
         // 获取 ST 执行命令接口 (尝试多种链路)
-        const w = window.parent || window;
+        const w = resolveSameOriginParentWindow() || window;
         const executeCmd = w.executeSlashCommandsWithOptions || 
-                           w.SillyTavern?.getContext?.()?.executeSlashCommandsWithOptions;
+                           w.SillyTavern?.getContext?.()?.executeSlashCommandsWithOptions ||
+                           window.SillyTavern?.getContext?.()?.executeSlashCommandsWithOptions;
 
         if (!executeCmd) {
             console.warn('[Lilith] SillyTavern executeSlashCommandsWithOptions not found.');

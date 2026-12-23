@@ -1556,7 +1556,7 @@ await test('17. v4.3.0 Dual Void Core Busy Effects (B2-A / B2-B) + previewBusyEf
     assert.equal(DEFAULT_GLOBAL_STATE.bubbleLayout, 'layout_05');
     assert.equal(DEFAULT_GLOBAL_STATE.bubbleAvatarSide, 'left');
     assert.equal(DEFAULT_GLOBAL_STATE.bubbleAvatarAutoScale, true);
-    assert.equal(DEFAULT_GLOBAL_STATE.avatarSize, 300);
+    assert.equal(DEFAULT_GLOBAL_STATE.avatarSize, 56);
     assert.equal(DEFAULT_GLOBAL_STATE.panelHeight, 520);
     assert.equal(DEFAULT_GLOBAL_STATE.injectDashboard, true);
     assert.equal(DEFAULT_GLOBAL_STATE.keepInlineSubtext, true);

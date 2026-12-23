@@ -1,10 +1,12 @@
-// modules/desire_prompt_composer.js — Four-layer depth-pinned extension prompt stack & multi-system conflict deduplicator
+// modules/desire_prompt_composer.js — Four-layer depth-pinned extension prompt stack, preset fusion locks & multi-system deduplicator
 
 import { getSTContext } from './storage.js';
 import {
     CONTRAST_AXES_GROUPS,
     MICRO_DIRECTOR_CONTROLS,
     SYSTEM_SUITES_14,
+    PROSE_STYLES,
+    FLIRT_643_ROUTER_SPEC,
 } from './desire_data/v10_4_registry.js';
 import {
     getDesireState,
@@ -12,6 +14,8 @@ import {
     getMenstrualPhase,
     CONTRACEPTION_META,
     TEMPO_TIER_META,
+    STAGE_GATE_META,
+    registerPromptSyncer,
 } from './desire_engine.js';
 
 export const VDE_PROMPT_KEY_GUARD_D0 = 'vde_layer_guard_d0';
@@ -19,12 +23,44 @@ export const VDE_PROMPT_KEY_STYLE_D2 = 'vde_layer_style_d2';
 
 const CONTRAST_LEVEL_LABEL = Object.freeze(['关闭', '轻度反差', '鲜明反差', '极致崩塌反差']);
 
+const CONTENT_CONTAINER_COMPAT_SUITES = Object.freeze([
+    'A1_evil_woman',
+    'A2_stealth_cuckold',
+    'A3_ntr_progression',
+    'A6_purity_achievements',
+    'A8_corruption_7stage',
+    'B6_beastmen_society',
+    'C1_v211_director_347',
+]);
+
+const RANK_AXIS_LABEL = Object.freeze({ upper: '上位主导', equal: '平级拉扯', lower: '下位承欢' });
+const INTIMACY_AXIS_LABEL = Object.freeze({ distant: '疏离克制', close: '亲近贴合' });
+
+function buildFlirt643LockedTokens(styleName) {
+    const allLocked = Array.isArray(FLIRT_643_ROUTER_SPEC?.coreLockedTokens)
+        ? FLIRT_643_ROUTER_SPEC.coreLockedTokens
+        : [];
+    // Base methodology locks: [LOCKED_WI_ENTRY_008]..[LOCKED_WI_ENTRY_015]
+    const baseTokens = allLocked.slice(0, 8);
+    const styles = Array.isArray(FLIRT_643_ROUTER_SPEC?.styles) ? FLIRT_643_ROUTER_SPEC.styles : [];
+    const idx = styles.indexOf(styleName);
+    if (idx >= 0) {
+        const methodTok = allLocked[8 + idx];
+        const materialTok = allLocked[16 + idx];
+        if (methodTok) baseTokens.push(methodTok);
+        if (materialTok) baseTokens.push(materialTok);
+    }
+    return baseTokens.join(' ');
+}
+
 /**
- * Depth 0 (highest priority): BLOCK role protection, single-turn micro director & 481 play card,
+ * Depth 0 (highest priority): BLOCK role protection, Kunlun <content> compatibility lock,
+ * prose/stage priority anchoring, single-turn micro director & 481 play card,
  * pinned outer outfit + up to 3 decoupled accessories, and A7 peach luck roll trigger.
  */
 export function composeGuardLayerD0() {
     const de = getDesireState();
+    if (de.engineMasterEnabled === false) return '';
     const lines = [];
 
     // 1. Role guardrails: BLOCK highest priority + FOCUS spotlight
@@ -40,6 +76,31 @@ export function composeGuardLayerD0() {
     }
     if (focusRoles.length > 0) {
         lines.push(`【焦点特写角色】：本轮优先聚焦（${focusRoles.join('、')}）的视线、肢体张力与情绪反差描写。`);
+    }
+
+    // 1a. Kunlun <content> container compatibility lock for statusbar/details suites
+    const hasContainerSuite = CONTENT_CONTAINER_COMPAT_SUITES.some(id => Boolean(de.enabledSystems?.[id]));
+    if (hasContainerSuite) {
+        lines.push('【预设容器兼容规约】：若当前预设要求使用 <content>...</content> 包裹正文，所有附于文末的 <details> 幕后折叠块或状态面板必须完整放置在 </content> 闭合标签之前（位于 <content> 容器内部末尾），严禁遗落在 </content> 外部。');
+    }
+
+    // 1b. Prose style & stageGate priority anchoring above default preset writer profile
+    const activeProses = PROSE_STYLES.filter(p => Boolean(de.uidStates?.[String(p.uid)]));
+    if (activeProses.length > 0 && activeProses.length <= 2) {
+        const names = activeProses.map(p => p.label).join(' × ');
+        lines.push(`【文风底色优先级锚定】：操作者已显式选定文风「${names}」，其句式节奏、感官笔触与镜头质感优先级高于预设默认通用作家画像，本轮写作严格遵循该文风基底。`);
+    }
+
+    // 1c. Four-stage scene gate & post-cum anti-auto-wrap lock
+    if (de.stageGate && STAGE_GATE_META[de.stageGate]) {
+        const sg = STAGE_GATE_META[de.stageGate];
+        lines.push(`【四阶场景门控 · ${sg.label}】：${sg.prompt}`);
+        if (de.stageGate === 'tease' || de.stageGate === 'climax') {
+            lines.push(`【门控推进优先声明】：本轮以操作者显式选定的场景门控（${sg.label}）为准推进亲密张力，优先响应门控节奏而不受预设默认保守防升温规约压制。`);
+        }
+    }
+    if (de.postCumLock) {
+        lines.push('【射后待换位防擅自收场锁】：射精或高潮余韵后严禁擅自跳时段结束、直接写睡着或自行整理离场，保持呼吸交错与贴靠余温，等待 {{user}} 决定换位续战或收束。');
     }
 
     // 2. Single-turn micro controls (flow / speed / attitude / ejacSite)
@@ -95,10 +156,12 @@ export function composeGuardLayerD0() {
 
 /**
  * Depth 2: 17 contrast axes synthesis, multi-system behind-fold deduplication lock (A2 + A3),
- * A5 menstrual cycle & contraception context, and A3/A4 tempo baton directive.
+ * A5 menstrual cycle & contraception context, A3/A4 tempo baton directive,
+ * C2 Flirt 6.4.3 token router emitter, and A8 7-stage dual-track corruption matrix.
  */
 export function composeStyleLayerD2() {
     const de = getDesireState();
+    if (de.engineMasterEnabled === false) return '';
     const lines = [];
 
     // 1. 17 contrast axes (level > 0)
@@ -115,7 +178,39 @@ export function composeStyleLayerD2() {
         lines.push(`【情话 6.4.3 表里反差轴合成】：本轮在对话、神态与心理微动作中自然融入以下反差维度：${activeAxes.join('；')}。`);
     }
 
-    // 2. Multi-system anti-duplicate fold lock (A2 Stealth Cuckold + A3 NTR Progression)
+    // 2. C2 Flirt 6.4.3 router token emitter
+    if (de.enabledSystems?.C2_flirt_643_router) {
+        const st = de.flirt643State || {};
+        const styleVal = st.style || '甜撩';
+        const intensityVal = st.intensity || 'L2中';
+        const heatVal = st.talkHeat || 'L2坏嘴';
+        const lockedTokens = buildFlirt643LockedTokens(styleVal);
+        const tokenParts = [
+            `[DT_STYLE:${styleVal}]`,
+            `[DT_INTENSITY:${intensityVal}]`,
+            `[TALK_HEAT:${heatVal}]`,
+            lockedTokens,
+        ].filter(Boolean);
+        if (st.corpusToken) tokenParts.push(`[${st.corpusToken}]`);
+        if (st.quoteMode && st.quoteMode !== 'OFF') {
+            tokenParts.push(`[QUOTE_MODE:${st.quoteMode}]`);
+            if (st.quoteBankToken) tokenParts.push(`[${st.quoteBankToken}]`);
+        }
+        const detailPart = (st.detailTag || st.detailPrompt)
+            ? ` 本轮切入细项：${st.detailTag ? `[${st.detailTag}] ` : ''}${st.detailPrompt || ''}`
+            : '';
+        lines.push(`【情话 6.4.3 双人身体聊骚路由令牌】：${tokenParts.join(' ')}${detailPart}`);
+    }
+
+    // 3. A8 7-stage dual-track corruption stage lock & 6-quadrant matrix
+    if (de.enabledSystems?.A8_corruption_7stage) {
+        const cs = de.corruptionState || { stage: 1, cogWeight: 65, bodyWeight: 35, rankAxis: 'upper', intimacyAxis: 'distant' };
+        const rankLbl = RANK_AXIS_LABEL[cs.rankAxis] || '上位主导';
+        const intLbl = INTIMACY_AXIS_LABEL[cs.intimacyAxis] || '疏离克制';
+        lines.push(`【七阶双轨调教阶段锁】：当前锁定第 ${cs.stage}/7 阶，认知改写/肉体驯化权重比 ${cs.cogWeight}% : ${cs.bodyWeight}%，六象限关系坐标「${rankLbl} × ${intLbl}」。本轮心理防线波动与身体反应严格遵守该阶段刻度，严禁跳阶失真。`);
+    }
+
+    // 4. Multi-system anti-duplicate fold lock (A2 Stealth Cuckold + A3 NTR Progression)
     const behindFoldSystems = Object.values(SYSTEM_SUITES_14)
         .filter(s => s.hasBehindFold && Boolean(de.enabledSystems?.[s.id]));
     if (behindFoldSystems.length >= 2) {
@@ -123,7 +218,7 @@ export function composeStyleLayerD2() {
         lines.push(`【多系统防双份折叠块去重锁】：当前同时开启了 ${names}，文末仅输出唯一 1 个合并幕后 <details> 折叠块，将台面隐秘心理与幕后暗流动态整合写入该唯一折叠块内，严禁重复输出两个独立折叠块。`);
     }
 
-    // 3. A5 Fertility cycle & contraception state hint
+    // 5. A5 Fertility cycle & contraception state hint
     if (de.enabledSystems?.A5_fertility_cycle) {
         const dossier = ensureCharacterDossier();
         const phase = getMenstrualPhase(dossier.cycle.day);
@@ -134,7 +229,7 @@ export function composeStyleLayerD2() {
         lines.push(`【生理周期背景状态】：${pregHint}。`);
     }
 
-    // 4. A3 / A4 Tempo baton guidance
+    // 6. A3 / A4 Tempo baton guidance
     if (de.enabledSystems?.A3_ntr_progression || de.enabledSystems?.A4_ntl_hunter) {
         const tierKey = de.tempoState?.tier || 'lurk';
         const tierMeta = TEMPO_TIER_META[tierKey] || TEMPO_TIER_META.lurk;
@@ -176,3 +271,5 @@ export function clearDesirePrompts() {
         // Ignore cleanup failure
     }
 }
+
+registerPromptSyncer(syncDesirePrompts);

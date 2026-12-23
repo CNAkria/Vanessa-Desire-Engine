@@ -96,6 +96,7 @@ import {
 } from './desire_data/x15_and_gacha_data.js';
 import { DesireEngine, getDesireState } from './desire_engine.js';
 import { DesireMasterModal } from './desire_master_modal.js';
+import { DesireWorkspace } from './desire_workspace_ui.js';
 import { syncDesirePrompts } from './desire_prompt_composer.js';
 
 const containerId = 'lilith-wrapper-cn';
@@ -1009,25 +1010,25 @@ export const UIManager = {
 
         panel.innerHTML = `
             <div class="lilith-panel-header">
-                <span class="lilith-title">Sigea world <span style="font-size:10px; color:var(--l-cyan);">v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span><span class="sw-title-sub" id="sw-title-sub">…</span></span>
+                <span class="lilith-title"><span id="sw-panel-brand-name">Sigea world</span> <span style="font-size:10px; color:var(--l-cyan);">v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span><span class="sw-title-sub" id="sw-title-sub">…</span></span>
                 <div style="display:flex; align-items:center; gap:8px; padding:4px 2px; flex-shrink:0;">
                     <span id="lilith-world-toggle" title="虚空核心" style="cursor:pointer; font-size:18px; padding:4px; display:inline-block;">${userState.isInnerWorld ? '🌟' : '👁️'}</span>
                     <div id="sw-stat-box" title="点击展开/收起好感与理智手动调节" style="position:relative; text-align:right; line-height:1.1; margin-left:2px; cursor:pointer;">
                         <div class="stat-row" style="color:#ff0055">好感 <span id="favor-val">${userState.favorability}</span></div>
                         <div class="stat-row" style="color:#00e5ff">理智 <span id="sanity-val">${userState.sanity}</span></div>
                     </div>
-                    <span id="vde-panel-desire-btn" role="button" tabindex="0" title="打开梵妮莎欲望引擎总控台" style="cursor:pointer; font-size:17px; padding:4px 3px; display:inline-block; line-height:1;">🦋</span>
                     <span id="lilith-panel-close-btn" title="关闭面板" style="cursor:pointer; font-size:18px; padding:4px 2px 4px 4px; display:inline-block; color:#ff5577; font-weight:bold;">✕</span>
                 </div>
             </div>
             <div class="scan-line-bg"></div>
             <div class="lilith-tabs" style="${userState.isInnerWorld ? 'display:none;' : ''}">
-                <div class="lilith-tab active" data-target="chat">😈 互动</div>
-                <div class="lilith-tab" data-target="tools">🛠️ 工具</div>
-                <div class="lilith-tab" data-target="entity" style="color:#00ff88;">🧬 实体化</div>
-                <div class="lilith-tab" data-target="memory" style="color:#bd00ff;">🧠 记忆</div>
-                <div class="lilith-tab" data-target="gacha" style="color:var(--l-gold);">🎲 赌狗</div>
-                <div class="lilith-tab" data-target="config">⚙️ 设置</div>
+                <div class="lilith-tab active" data-target="chat">互动</div>
+                <div class="lilith-tab" data-target="tools">工具</div>
+                <div class="lilith-tab" data-target="entity" style="color:#34d399;">实体</div>
+                <div class="lilith-tab" data-target="memory" style="color:#c084fc;">记忆</div>
+                <div class="lilith-tab" data-target="gacha" style="color:var(--l-gold);">抽卡</div>
+                <div class="lilith-tab vde-primary-tab" data-target="desire">欲望引擎</div>
+                <div class="lilith-tab" data-target="config">设置</div>
             </div>
             <div class="lilith-content-area" style="${userState.isInnerWorld ? 'display:none;' : ''}">
                 <div id="page-chat" class="lilith-page active">
@@ -1206,7 +1207,7 @@ export const UIManager = {
                     </div>
                     <div id="vde-gacha-fate-wrap">
                         <div class="gacha-header">
-                            <span>命运红线 (赌狗区)</span>
+                            <span>命运红线 (抽卡区)</span>
                             <div class="fp-display">FP: <span id="gacha-fp-val" class="fp-box">${userState.fatePoints}</span></div>
                         </div>
                         <div style="background:rgba(255,255,255,0.05); padding:8px; margin:5px 0; border:1px dashed #444; display:flex; align-items:center; justify-content:space-between;">
@@ -1230,6 +1231,7 @@ export const UIManager = {
                     </div>
                     <div id="vde-gacha-ext-wrap" style="display:none;"></div>
                 </div>
+                <div id="page-desire" class="lilith-page vde-scope"></div>
                 <div id="page-config" class="lilith-page">
                     <div class="cfg-group" id="sw-persona-source-host"></div>
                     <div id="sw-config-static"></div>
@@ -2086,6 +2088,7 @@ export const UIManager = {
         if (p) {
             p.querySelectorAll('.lilith-tab').forEach(t => t.classList.toggle('active', t.dataset.target === 'chat'));
             p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.toggle('active', pg.id === 'page-chat'));
+            this.syncPanelBrandTitle('chat');
         }
 
         this.renderQuoteBanner();
@@ -2540,10 +2543,6 @@ export const UIManager = {
         p.querySelectorAll('.lilith-tab').forEach(tab => {
             tab.addEventListener('click', () => {
                 const name = tab.dataset.target;
-                if (name === 'desire-modal') {
-                    DesireMasterModal.open();
-                    return;
-                }
                 p.querySelectorAll('.lilith-tab').forEach(t => t.classList.remove('active'));
                 p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.remove('active'));
                 tab.classList.add('active');
@@ -2552,20 +2551,10 @@ export const UIManager = {
                 if (name === 'entity') this.refreshWorldbookDisplay();
                 if (name === 'memory') this.renderMemoryUI();
                 if (name === 'gacha') { this.renderInventory(); this.renderExpandedGachaPool(); }
+                if (name === 'desire' && target) DesireWorkspace.mountPanel(target);
                 if (name === 'config') this.renderCortexSnapshot();
+                this.syncPanelBrandTitle(name);
             });
-        });
-        $id('vde-panel-desire-btn')?.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            DesireMasterModal.open();
-        });
-        $id('vde-panel-desire-btn')?.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                e.stopPropagation();
-                DesireMasterModal.open();
-            }
         });
         $id('lilith-panel-close-btn')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.closeModal(); });
         $id('lilith-world-toggle')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.toggleWorld(); });
@@ -2583,7 +2572,7 @@ export const UIManager = {
             if (trigger === panel) {
                 if (panel.classList.contains('lilith-panel-centered')) return;
                 if (!e.target.closest('.lilith-panel-header')) return;
-                if (['INPUT', 'BUTTON', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.target.closest('#lilith-panel-close-btn, #lilith-world-toggle, #vde-panel-desire-btn')) return;
+                if (['INPUT', 'BUTTON', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.target.closest('#lilith-panel-close-btn, #lilith-world-toggle')) return;
             }
             isDragging = false;
             const ev = e.touches ? e.touches[0] : e;
@@ -2716,6 +2705,43 @@ export const UIManager = {
         this.updateUI();
         this.syncTheaterBar();
         this.refreshWorldbookStatus();
+        this.syncPanelBrandTitle();
+    },
+
+    syncPanelBrandTitle(targetTab = '') {
+        const brandEl = $id('sw-panel-brand-name');
+        if (!brandEl) return;
+        let activeName = targetTab;
+        if (!activeName) {
+            const activeTabEl = $id(panelId)?.querySelector?.('.lilith-tab.active');
+            activeName = activeTabEl?.dataset?.target || 'chat';
+        }
+        brandEl.textContent = activeName === 'desire' ? '梵妮莎的欲望引擎' : 'Sigea world';
+    },
+
+    openDesireTab(subTab = null) {
+        this.openModal();
+        const p = $id(panelId);
+        if (!p) return;
+        if (userState.isInnerWorld) {
+            userState.isInnerWorld = false;
+            saveState();
+            const tabsBar = p.querySelector('.lilith-tabs');
+            const contentArea = p.querySelector('.lilith-content-area');
+            const innerWorld = $id('lilith-inner-world');
+            const worldToggle = $id('lilith-world-toggle');
+            if (tabsBar) tabsBar.style.display = '';
+            if (contentArea) contentArea.style.display = '';
+            if (innerWorld) innerWorld.style.display = 'none';
+            if (worldToggle) worldToggle.textContent = '👁️';
+        }
+        p.querySelectorAll('.lilith-tab').forEach(t => t.classList.toggle('active', t.dataset.target === 'desire'));
+        p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.toggle('active', pg.id === 'page-desire'));
+        this.syncPanelBrandTitle('desire');
+        const page = $id('page-desire');
+        if (page) {
+            DesireWorkspace.mountPanel(page, { subTab });
+        }
     },
 
     closeModal() {
@@ -4040,10 +4066,13 @@ export const UIManager = {
         const av = $id(avatarId);
         const wrapper = $id(containerId);
         if (!av) return;
+        const rawSize = Number(userState.avatarSize) || 56;
+        const isNarrowMobile = typeof window !== 'undefined' && Number(window.innerWidth) > 0 && Number(window.innerWidth) <= 520;
+        const effectiveSize = isNarrowMobile ? Math.min(rawSize, 88) : rawSize;
         av.style.display = userState.hideAvatar !== false ? 'none' : 'block';
-        av.style.width = `${userState.avatarSize}px`;
-        av.style.height = `${userState.avatarSize}px`;
-        wrapper?.style.setProperty('--l-avatar-size', `${userState.avatarSize}px`);
+        av.style.width = `${effectiveSize}px`;
+        av.style.height = `${effectiveSize}px`;
+        wrapper?.style.setProperty('--l-avatar-size', `${effectiveSize}px`);
     },
 
     setLoadingState(isLoading) {

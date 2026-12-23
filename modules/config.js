@@ -1,8 +1,8 @@
-// modules/config.js — Vanessa Desire Engine v1.1.1 (Sigea-world v4.3.2 full shell) core constants & defaults
+// modules/config.js — Vanessa Desire Engine v1.1.2 (Sigea-world v4.3.2 full shell) core constants & defaults
 
 export const EXTENSION_NAME = 'Vanessa-Desire-Engine';
 export const DISPLAY_NAME = '🦋 梵妮莎的欲望引擎 (Sigea伴生全量版)';
-export const EXTENSION_VERSION = '1.1.1';
+export const EXTENSION_VERSION = '1.1.2';
 export const CORE_SHELL_VERSION = '4.3.2';
 export const SCHEMA_VERSION = 2;
 export const SETTINGS_KEY = 'vanessa_desire_engine';
@@ -580,7 +580,7 @@ export const DEFAULT_GLOBAL_STATE = {
     theaterExpanded: false,
     // Appearance & Controls
     hideAvatar: true,      // Default OFF — clean Luker topbar / PC sidebar entry
-    avatarSize: 300,
+    avatarSize: 56,
     posLeft: null,
     posTop: null,
     commentFrequency: 100,
@@ -673,6 +673,6 @@ export const DEFAULT_GLOBAL_STATE = {
         syncBubbleColor: true,
         overrides: {},
     },
-    // Vanessa Desire Engine v1.1.1 full isolated sub-state
+    // Vanessa Desire Engine v1.1.2 full isolated sub-state
     desireEngine: null,
 };

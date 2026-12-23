@@ -1,4 +1,4 @@
-// tests/v1_1_1_desire_regression.test.mjs — Comprehensive regression suite for Vanessa Desire Engine v1.1.1
+// tests/v1_1_1_desire_regression.test.mjs — Comprehensive regression suite for Vanessa Desire Engine v1.1.2
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -197,6 +197,7 @@ globalThis.SillyTavern = { getContext: () => stContext };
 const configMod = await import('../modules/config.js');
 const storageMod = await import('../modules/storage.js');
 const registryMod = await import('../modules/desire_data/v10_4_registry.js');
+const qrFullMod = await import('../modules/desire_data/quick_replies_full_data.js');
 const achMod = await import('../modules/desire_data/achievements_408_data.js');
 const playMod = await import('../modules/desire_data/play_cards_481_data.js');
 const x15Mod = await import('../modules/desire_data/x15_and_gacha_data.js');
@@ -207,6 +208,8 @@ const drawerMod = await import('../modules/desire_drawer_ui.js');
 const modalMod = await import('../modules/desire_master_modal.js');
 const dockMod = await import('../modules/option_dock.js');
 const fcMod = await import('../modules/fast_channel.js');
+const purifierMod = await import('../modules/purifier.js');
+const projectorMod = await import('../modules/tag_projector.js');
 const indexMod = await import('../index.js');
 
 const results = [];
@@ -222,7 +225,7 @@ async function runGate(idx, title, fn) {
     }
 }
 
-console.log('=== Vanessa Desire Engine v1.1.1 Comprehensive Regression Suite ===');
+console.log('=== Vanessa Desire Engine v1.1.2 Comprehensive Regression Suite ===');
 
 // Gate 01: Full JS syntax check
 await runGate(1, '全仓所有 .js 文件 node --check 语法零报错校验', () => {
@@ -242,8 +245,8 @@ await runGate(1, '全仓所有 .js 文件 node --check 语法零报错校验', (
     }
 });
 
-// Gate 02: Zero exclamation marks, zero age preach terms, zero forbidden slang in authored UI/code files
-await runGate(2, '新增/修改模块 UI 文案零感叹号、零年龄说教词、零圈内明面禁用词全扫', () => {
+// Gate 02: Zero exclamation marks, zero age preach terms, zero forbidden slang & classical terms in authored UI/code files
+await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、零禁用黑话与零古典艳情词全扫', () => {
     const targetFiles = [
         'manifest.json',
         'README.md',
@@ -252,25 +255,25 @@ await runGate(2, '新增/修改模块 UI 文案零感叹号、零年龄说教词
         'modules/desire_worldbook_bridge.js',
         'modules/desire_engine.js',
         'modules/desire_prompt_composer.js',
+        'modules/desire_workspace_ui.js',
         'modules/desire_drawer_ui.js',
         'modules/desire_master_modal.js',
     ];
     const ageTerms = ['成年', '18+', '十八周岁'];
     const slangTerms = ['魔龙', '白水', '隐龙', '性典', '凝嘤嘤', 'Discord'];
+    const classicalTerms = ['锁骨香肩', '香肩', '酥胸', '玉足', '娇躯', '云雨', '床笫'];
 
     for (const rel of targetFiles) {
         const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
-        // Zero full-width exclamation anywhere
         assert.equal(text.includes('\uFF01'), false, `${rel} contains full-width exclamation mark`);
-        // Zero exclamation inside Chinese/UI strings (match ! preceded by CJK or space inside quotes/HTML)
         const textExclRe = /[\u4e00-\u9fff]!/;
         assert.equal(textExclRe.test(text), false, `${rel} contains exclamation after Chinese text`);
-        for (const term of [...ageTerms, ...slangTerms]) {
+        for (const term of [...ageTerms, ...slangTerms, ...classicalTerms]) {
             assert.equal(text.includes(term), false, `${rel} contains forbidden term: ${term}`);
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.1.1');
+    assert.equal(manifest.version, '1.1.2');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎 (Sigea伴生全量版)');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
@@ -294,25 +297,24 @@ await runGate(3, '存储键隔离 vanessa_desire_engine 与首次启动只读深
     assert.equal(storageMod.userState.apiConfig.model, 'm-legacy', 'Must inherit apiConfig from legacy sigea_world');
     assert.ok(storageMod.userState.desireEngine, 'userState.desireEngine must be populated');
 
-    // Mutate vanessa_desire_engine and verify legacy sigea_world is 100% untouched
     storageMod.userState.dashboardStyle = 'modern';
     storageMod.saveState();
     assert.equal(JSON.stringify(stContext.extensionSettings.sigea_world), beforeLegacySnap, 'Legacy extensionSettings.sigea_world MUST remain 100% unmodified');
 });
 
-// Gate 04: Void Core 4-capsule registration + compact in-flow drawer + multi-card auto-collapse
-await runGate(4, '虚空核心 4 胶囊注册 (choices/colorizer/database/desire)、窄屏 CSS 与轻抽屉多卡防长屏折叠', async () => {
+// Gate 04: Void Core 4-capsule registration + isomorphic dock drawer + multi-card auto-collapse + 6 sub-tabs
+await runGate(4, '虚空核心 4 胶囊 (选项/着色/数据/引擎)、同构内嵌面板、10系统快切与多卡防长屏折叠', async () => {
     indexMod.registerVanessaVoidCoreTab();
     assert.deepEqual(dockMod.VOID_CORE_TABS.map(t => t.id), ['choices', 'colorizer', 'database', 'desire']);
+    const desireTab = dockMod.VOID_CORE_TABS.find(t => t.id === 'desire');
+    assert.equal(desireTab.label, '引擎');
 
-    // Verify narrow-screen 4-capsule CSS rules & safe-area modal rules
     const cssText = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
     assert.ok(cssText.includes('.sw-void-core-dock[data-tab-count="4"] .sw-vc-lbl-extra'), 'style.css must hide extra db char at 4 tabs on mobile');
-    assert.ok(cssText.includes('max-height: min(310px, 42dvh)'), 'Compact drawer must cap height to min(310px, 42dvh)');
-    assert.ok(cssText.includes('top: max(52px, calc(env(safe-area-inset-top, 0px) + 10px))'), 'Master modal must reserve >=52px Android statusbar safe area');
-    assert.ok(cssText.includes('z-index: 2147483600'), 'Master modal z-index must be 2147483600');
+    assert.ok(cssText.includes('.vde-toy-drawer'), 'style.css must define .vde-toy-drawer');
+    assert.ok(cssText.includes('.vde-seal-stamp'), 'style.css must define EvilFall .vde-seal-stamp');
 
-    // Enable 3 statusbar systems to verify multi-card auto-collapse (1st open, 2nd & 3rd collapsed)
+    // Enable 3 statusbar systems to verify multi-card auto-collapse (1st status card open, 2nd & 3rd collapsed)
     const de = engineMod.getDesireState();
     de.enabledSystems.A1_evil_woman = true;
     de.enabledSystems.A5_fertility_cycle = true;
@@ -321,23 +323,24 @@ await runGate(4, '虚空核心 4 胶囊注册 (choices/colorizer/database/desire
     de.uiState.expandedCards = {};
 
     const pane = drawerMod.renderDesireDrawerPane({ showToast() {}, dock: dockMod.OptionDock });
-    assert.ok(pane.innerHTML.includes('⤢ 完整总控台'));
-    assert.ok(pane.innerHTML.includes('① 恶女四维博弈与压榨卡'));
-    assert.ok(pane.innerHTML.includes('② A5 生理周期与受孕检定卡'));
-    assert.ok(pane.innerHTML.includes('③ A6 表里双面·12热区与408成就'));
-    const openCount = (pane.innerHTML.match(/vde-stat-card is-open/g) || []).length;
-    assert.equal(openCount, 1, 'When >=2 status cards active, strictly the 1st card defaults open while others collapse to summary strips');
+    assert.ok(pane.innerHTML.includes('data-vde-act="expand-to-panel"'), 'Dock header must include expand-to-panel button');
+    assert.ok(pane.innerHTML.includes('恶女双边 RPG 战斗状态栏'), 'A1 RPG status card must render');
+    assert.ok(pane.innerHTML.includes('A5 生理周期与受孕检定卡'), 'A5 fertility status card must render');
+    assert.ok(pane.innerHTML.includes('A6 表里双面身份卡与 408 成就'), 'A6 EvilFall dual card must render');
+    assert.ok(pane.innerHTML.includes('12 热区人体开发度与敏感档案'), '12-hotzone female silhouette card must render');
+    const openStatusCards = (pane.innerHTML.match(/class="vde-stat-card is-open"/g) || []).length;
+    assert.equal(openStatusCards, 1, 'When >=2 status cards active, strictly the 1st card defaults open while others collapse');
 
-    // Check all 4 mini tabs render cleanly
-    for (const dtab of ['micro', 'play', 'quick']) {
+    // Verify all 6 isomorphic sub-tabs render cleanly in dock mode
+    for (const dtab of ['status', 'quick', 'control', 'style', 'systems', 'worldbook']) {
         de.uiState.drawerTab = dtab;
         const p = drawerMod.renderDesireDrawerPane({ showToast() {}, dock: dockMod.OptionDock });
-        assert.ok(p.innerHTML.length > 100, `Drawer sub-tab ${dtab} should render non-empty HTML`);
+        assert.ok(p.innerHTML.length > 150, `Drawer sub-tab ${dtab} should render non-empty HTML`);
     }
 });
 
-// Gate 05: 14 System Suites batch toggle (A2 23 core, B1 6 core + 5 sub, A1 15 core + 37 sub), A3 NTR variants, B7 red-lock, V9 reset
-await runGate(5, 'A+C 4大分页渲染、14大系统整套启停 (A1/A2/A3/B1/B7红锁) 与 V9 56-UID 基线复位', async () => {
+// Gate 05: 30 System Suites batch toggle, suite.mutexPairs (A1 7 identities & advantage/disadvantage), standaloneSubModes, red-lock, V9 reset
+await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独立世界观单开、红锁与 V9 基线复位', async () => {
     const mockBook = { entries: {} };
     const allSuiteUids = new Set([...registryMod.V9_DEFAULT_ENABLED_UIDS]);
     for (const s of Object.values(registryMod.SYSTEM_SUITES_14)) {
@@ -370,50 +373,88 @@ await runGate(5, 'A+C 4大分页渲染、14大系统整套启停 (A1/A2/A3/B1/B7
         wbBridgeMod.setDetectedBookForTest('NSFW世界书_终极五骨架重构版_v10', true);
 
         // A2 Stealth Cuckold: 23 core ON, 24 all OFF
-        await engineMod.DesireEngine.toggleSystemSuite('A2_stealth_cuckold', true, { immediateSync: true });
+        const a2On = engineMod.DesireEngine.toggleSystemSuite('A2_stealth_cuckold', true, { immediateSync: true });
+        await a2On.syncPromise;
         assert.equal(registryMod.SYSTEM_SUITES_14.A2_stealth_cuckold.coreUids.length, 23);
         for (const u of registryMod.SYSTEM_SUITES_14.A2_stealth_cuckold.coreUids) {
             assert.equal(mockBook.entries[String(u)].disable, false, `A2 core UID ${u} must be enabled`);
         }
-        await engineMod.DesireEngine.toggleSystemSuite('A2_stealth_cuckold', false, { immediateSync: true });
+        const a2Off = engineMod.DesireEngine.toggleSystemSuite('A2_stealth_cuckold', false, { immediateSync: true });
+        await a2Off.syncPromise;
         for (const u of registryMod.SYSTEM_SUITES_14.A2_stealth_cuckold.allUids) {
             assert.equal(mockBook.entries[String(u)].disable, true, `A2 UID ${u} must be disabled on suite OFF`);
         }
 
-        // B1 Sex Currency: 6 core ON + individual sub-toggle 9597 (服务方限定女)
-        await engineMod.DesireEngine.toggleSystemSuite('B1_sex_currency', true, { immediateSync: true });
+        // B1 Sex Currency: 6 core ON + individual sub-toggle 9597 + mutex with 9596
+        const b1On = engineMod.DesireEngine.toggleSystemSuite('B1_sex_currency', true, { immediateSync: true });
+        await b1On.syncPromise;
         assert.equal(registryMod.SYSTEM_SUITES_14.B1_sex_currency.coreUids.length, 6);
         assert.equal(mockBook.entries['9590'].disable, false);
         assert.equal(mockBook.entries['9597'].disable, true);
-        await engineMod.DesireEngine.toggleUid(9597, true, { immediateSync: true });
+        await engineMod.DesireEngine.toggleUid(9597, true, { immediateSync: true }).syncPromise;
         assert.equal(mockBook.entries['9597'].disable, false, 'B1 sub-switch 9597 should toggle independently');
 
-        // A1 Evil Woman: 15 core ON, 37 optional sub-entries remain OFF until individually enabled
-        await engineMod.DesireEngine.toggleSystemSuite('A1_evil_woman', true, { immediateSync: true });
-        assert.equal(registryMod.SYSTEM_SUITES_14.A1_evil_woman.coreUids.length, 15);
-        assert.equal(registryMod.SYSTEM_SUITES_14.A1_evil_woman.allUids.length, 52);
+        // A1 Evil Woman: exact 16 unique core ON, 63 unique total, optional sub-entries remain OFF
+        const a1On = engineMod.DesireEngine.toggleSystemSuite('A1_evil_woman', true, { immediateSync: true });
+        await a1On.syncPromise;
+        assert.equal(new Set(registryMod.SYSTEM_SUITES_14.A1_evil_woman.coreUids).size, 16);
+        assert.equal(new Set(registryMod.SYSTEM_SUITES_14.A1_evil_woman.allUids).size, 63);
         assert.equal(mockBook.entries['9503'].disable, false);
         assert.equal(mockBook.entries['9501'].disable, true);
 
+        // NEW: suite.mutexPairs test #1 — A1 7 starter identities single-select mutex (12850 vs 12851)
+        const id1 = engineMod.DesireEngine.toggleUid(12850, true, { immediateSync: true });
+        await id1.syncPromise;
+        assert.equal(engineMod.DesireEngine.isUidEnabled(12850), true);
+        assert.equal(mockBook.entries['12850'].disable, false);
+        const id2 = engineMod.DesireEngine.toggleUid(12851, true, { immediateSync: true });
+        await id2.syncPromise;
+        assert.equal(engineMod.DesireEngine.isUidEnabled(12851), true);
+        assert.equal(engineMod.DesireEngine.isUidEnabled(12850), false, 'Enabling identity 12851 MUST auto-disable mutex identity 12850');
+        assert.equal(mockBook.entries['12850'].disable, true);
+        assert.equal(mockBook.entries['12851'].disable, false);
+
+        // NEW: suite.mutexPairs test #2 — A1 advantage/disadvantage mutex (9515 vs 9504)
+        await engineMod.DesireEngine.toggleUid(9515, true, { immediateSync: true }).syncPromise;
+        assert.equal(engineMod.DesireEngine.isUidEnabled(9515), true);
+        await engineMod.DesireEngine.toggleUid(9504, true, { immediateSync: true }).syncPromise;
+        assert.equal(engineMod.DesireEngine.isUidEnabled(9504), true);
+        assert.equal(engineMod.DesireEngine.isUidEnabled(9515), false, 'Enabling 9504 MUST auto-disable opposing mutex UID 9515');
+
+        // NEW: standaloneSubModes (B5_worldviews_802c) — turns ON only the 1st worldview when none active
+        const b5w = registryMod.SYSTEM_SUITES_14.B5_worldviews_802c;
+        await engineMod.DesireEngine.toggleSystemSuite('B5_worldviews_802c', true, { immediateSync: true }).syncPromise;
+        const b5OnList = b5w.allUids.filter(u => engineMod.DesireEngine.isUidEnabled(u));
+        assert.equal(b5OnList.length, 1, 'B5_worldviews_802c master ON should enable only 1st sub-worldview by default');
+        assert.equal(b5OnList[0], b5w.allUids[0]);
+        await engineMod.DesireEngine.toggleSystemSuite('B5_worldviews_802c', false, { immediateSync: true }).syncPromise;
+        assert.equal(b5w.allUids.some(u => engineMod.DesireEngine.isUidEnabled(u)), false, 'B5_worldviews_802c OFF must turn off all 12 worldviews');
+
         // B7 Xiuse Red-Lock guard
-        const blocked = await engineMod.DesireEngine.toggleSystemSuite('B7_xiuse_society', true);
+        const blocked = engineMod.DesireEngine.toggleSystemSuite('B7_xiuse_society', true);
         assert.equal(blocked.ok, false);
         assert.equal(blocked.requireRedLock, true);
         assert.equal(mockBook.entries['4074'].disable, true);
-        const unlocked = await engineMod.DesireEngine.toggleSystemSuite('B7_xiuse_society', true, { redLockConfirmed: true, immediateSync: true });
+        const unlocked = engineMod.DesireEngine.toggleSystemSuite('B7_xiuse_society', true, { redLockConfirmed: true, immediateSync: true });
+        await unlocked.syncPromise;
         assert.equal(unlocked.ok, true);
         assert.equal(mockBook.entries['4074'].disable, false);
 
-        // Master modal 4 tabs render check
+        // Isomorphic panel 6 sub-tabs render check (zero 📖 原文 buttons, zero select-wb)
         const de = engineMod.getDesireState();
-        for (const tab of ['tab1', 'tab2', 'tab3', 'tab4']) {
-            de.uiState.masterTab = tab;
-            const html = modalMod.DesireMasterModal.buildMasterHtml();
-            assert.ok(html.includes('vde-mm-left-rail') && html.includes('vde-mm-canvas'), `Master modal ${tab} must render A+C layout`);
+        for (const tab of ['control', 'style', 'systems']) {
+            const html = modalMod.DesireMasterModal.buildMasterHtml(tab);
+            assert.ok(html.includes('vde-left-rail') && html.includes('vde-canvas'), `Panel ${tab} must render left rail + canvas`);
+            assert.equal(html.includes('原文'), false, `Panel ${tab} switch rows must NOT contain 原文 mis-tap button`);
         }
+        const wbHtml = modalMod.DesireMasterModal.buildMasterHtml('worldbook');
+        assert.equal(wbHtml.includes('select-wb'), false, 'Built-in 词库 tab must remove manual select-wb dropdown');
+        assert.equal(wbHtml.includes('rescan-wb'), false, 'Built-in 词库 tab must remove rescan-wb button');
+        assert.ok(wbHtml.includes('内置主世界书'), 'Built-in 词库 tab must display integrated status card');
 
         // V9 baseline reset restores exact 56 enabled UIDs
-        await engineMod.DesireEngine.resetToV9Baseline({ immediateSync: true });
+        const resetRes = engineMod.DesireEngine.resetToV9Baseline({ immediateSync: true });
+        await resetRes.syncPromise;
         const enabledNow = Object.entries(de.uidStates).filter(([, v]) => Boolean(v)).map(([k]) => Number(k));
         assert.equal(enabledNow.length, 56, 'V9 baseline reset must leave exact 56 UIDs enabled');
         assert.ok(editCalls.length >= 5);
@@ -467,7 +508,6 @@ await runGate(6, '内置世界书 11×50 分闸词条分页阅读、原地保存
         assert.equal(listed.total, 1);
         assert.equal(listed.items[0].uid, 2001);
 
-        // Edit entry in place & verify unknown fields survive 100%
         const saved = await wbBridgeMod.updateEntryByUid(2001, {
             content: '黑色短裙女仆装配白色蕾丝荷叶边围裙与系带颈环。',
             key: ['女仆装', '哥特女仆', '⟦L1_2⟧', '⟦L2_2_1⟧'],
@@ -477,7 +517,6 @@ await runGate(6, '内置世界书 11×50 分闸词条分页阅读、原地保存
         assert.equal(mockBook.entries['2001'].customUnknownField, 'MUST_STAY_INTACT', 'Unknown fields MUST be preserved');
         assert.ok(mockBook.entries['2001'].content.includes('系带颈环'));
 
-        // Decoupled outer outfit (1 mutex slot) + accessories (up to 3 stacked)
         engineMod.DesireEngine.pinOuterOutfit({ uid: 2001, title: '哥特黑蕾丝女仆服', content: mockBook.entries['2001'].content });
         engineMod.DesireEngine.pinAccessoryItem({ uid: 3001, title: '15D吊带黑丝', content: '大腿根蕾丝边' });
         engineMod.DesireEngine.pinAccessoryItem({ id: 'acc_glasses', title: '细框黑边眼镜', content: '鼻梁微滑' });
@@ -492,8 +531,8 @@ await runGate(6, '内置世界书 11×50 分闸词条分页阅读、原地保存
     }
 });
 
-// Gate 07: Lossless Data Counts Verification (408 / 481 / 173 / 630 / 575 / 11x50 / 84 prose / 3 extra option packs)
-await runGate(7, '全量无损纯数据精确条数校验 (408成就/481玩法/173奇物/630百宝箱/575穿搭/11×50/3倾向包)', () => {
+// Gate 07: Lossless Data Counts Verification (408 / 481 / 173 / 630 / 575 / 11x50 / 159 prose / 20-class 111-usage toys / 30 suites)
+await runGate(7, '全量无损纯数据精确条数校验 (159文风/30套件/20类111式玩具/64章调教/408成就/481玩法/173奇物)', () => {
     assert.equal(achMod.ACHIEVEMENTS_408.length, 408);
     assert.equal(achMod.ACHIEVEMENT_CATEGORIES.length, 9);
     assert.equal(playMod.PLAY_CARDS_481.length, 481);
@@ -505,12 +544,22 @@ await runGate(7, '全量无损纯数据精确条数校验 (408成就/481玩法/1
     assert.equal(x15Mod.OUTFIT_MANAGER_575.length, 575);
     assert.equal(registryMod.OUTLET_TREE_11X50.length, 11);
     assert.equal(registryMod.OUTLET_TREE_11X50.reduce((s, x) => s + x.l2.length, 0), 50);
-    assert.equal(registryMod.PROSE_STYLES.length, 84);
+    assert.equal(registryMod.PROSE_STYLES.length, 159);
     assert.equal(registryMod.PROSE_STYLE_FOLDERS.length, 7);
+    assert.ok(Object.keys(registryMod.SYSTEM_SUITES_14).length >= 28);
+    assert.equal(registryMod.FLIRT_643_ROUTER_SPEC.modes.length, 16);
     assert.equal(registryMod.VDE_EXTRA_OPTION_PACKS.length, 3);
     for (const ep of registryMod.VDE_EXTRA_OPTION_PACKS) {
         assert.ok(fcMod.OPTION_PRESET_PACKS.some(p => p.id === ep.id), `OPTION_PRESET_PACKS must include ${ep.id}`);
     }
+
+    // NEW: VDE_FULL_QUICK_REPLIES 20 toy classes & >= 100 variants verification
+    const qr = qrFullMod.VDE_FULL_QUICK_REPLIES;
+    assert.equal(qr.toyGroups.length, 20, 'toyGroups must contain exact 20 toy classes');
+    const totalToyVariants = qr.toyGroups.reduce((sum, g) => sum + (g.variants?.length || 0), 0);
+    assert.ok(totalToyVariants >= 100, `Expected >=100 toy variants, got ${totalToyVariants}`);
+    assert.equal(qr.extremeGroups.length, 11, 'extremeGroups must contain 11 extreme classes');
+    assert.equal(qr.v7TuningVolumes.length, 64, 'v7TuningVolumes must contain 64 chapters');
 });
 
 // Gate 08: 4-Mode API Routing & FastChannel <vde_state_patch> Piggyback (Zero Pollution + 0 Extra Requests)
@@ -581,13 +630,11 @@ await runGate(8, 'API 四选一路由与 FastChannel <vde_state_patch> 顺风车
         assert.ok(dossier.ntr.silentTraces.includes('屏幕反光下迅速按灭手机'));
         assert.equal(de.tempoState.tier, 'interlude');
 
-        // Confirm none mode triggers 0 HTTP calls
         de.apiMode = 'none';
         const beforeNone = llmHttpCalls;
         await engineMod.DesireEngine.onFloorGenerated(0, 0, '她面颊微红地别过脸去。');
         assert.equal(llmHttpCalls, beforeNone, 'apiMode=none must execute strictly 0 LLM HTTP requests');
 
-        // Confirm dedicated API mode triggers 1 merged background call
         de.apiMode = 'dedicated';
         de.dedicatedApi = { apiType: 'openai', baseUrl: 'https://mock-ded.example/v1', apiKey: 'sk-ded', model: 'ded-model', temperature: 0.3 };
         const beforeDed = llmHttpCalls;
@@ -599,25 +646,39 @@ await runGate(8, 'API 四选一路由与 FastChannel <vde_state_patch> 顺风车
     }
 });
 
-// Gate 09: Depth-Pinned Prompt Stack, Multi-System Anti-Duplicate Fold Lock, BLOCK Guardrail, A5 Cycle Math & Micro Burn
-await runGate(9, '四层提示词注入栈、BLOCK最高优先级护栏、A2+A3防双份折叠去重锁、A5受孕公式与微操焚毁', () => {
+// Gate 09: Depth-Pinned Prompt Stack, Preset Fusion Locks, C2 Flirt Router, A8 Matrix, Floor Parser & A5 Cycle Math
+await runGate(9, '四层提示词栈、预设容器兼容锁、情话6.4.3路由、七阶双轨锁、楼层解析与 A5 受孕公式', () => {
     const de = engineMod.getDesireState();
+    de.engineMasterEnabled = true;
     de.roleGuardrails['安琳'] = 'block';
     de.roleGuardrails['艾薇尔'] = 'focus';
     de.enabledSystems.A2_stealth_cuckold = true;
     de.enabledSystems.A3_ntr_progression = true;
     de.enabledSystems.A5_fertility_cycle = true;
+    de.enabledSystems.C2_flirt_643_router = true;
+    de.enabledSystems.A8_corruption_7stage = true;
+    de.stageGate = 'climax';
     de.contrastAxes.ax_01 = 3;
     engineMod.DesireEngine.setMicroField('flow', 'push_nsfw');
     engineMod.DesireEngine.pinOuterOutfit({ title: '暗红真丝晚礼服', content: '露背高开叉' });
 
     const { d0, d2 } = composerMod.syncDesirePrompts();
     assert.ok(d0.includes('BLOCK 禁涩隔离令') && d0.includes('安琳'), 'D0 must enforce BLOCK protection');
+    assert.ok(d0.includes('预设容器兼容规约') && d0.includes('</content>'), 'D0 must inject Kunlun <content> compatibility lock');
+    assert.ok(d0.includes('门控推进优先声明'), 'D0 must anchor stageGate priority');
     assert.ok(d0.includes('暗红真丝晚礼服'), 'D0 must include pinned outer outfit');
     assert.ok(d0.includes('本轮微操'), 'D0 must include single-turn micro directive');
-    assert.ok(d2.includes('多系统防双份折叠块去重锁') && d2.includes('唯一 1 个合并幕后 <details>'), 'D2 must inject anti-duplicate fold lock when A2+A3 both ON');
+    assert.ok(d2.includes('多系统防双份折叠块去重锁') && d2.includes('唯一 1 个合并幕后 <details>'), 'D2 must inject anti-duplicate fold lock');
+    assert.ok(d2.includes('[DT_STYLE:') && d2.includes('[LOCKED_WI_ENTRY_008]'), 'D2 must emit Flirt 6.4.3 router tokens');
+    assert.ok(d2.includes('七阶双轨调教阶段锁'), 'D2 must emit A8 corruption stage lock');
     assert.ok(d2.includes('清纯-淫荡') && d2.includes('极致崩塌反差'), 'D2 must synthesize enabled contrast axes');
     assert.ok(d2.includes('生理周期背景状态'), 'D2 must include A5 cycle context');
+
+    // Engine master toggle OFF must clear both D0 & D2
+    engineMod.DesireEngine.setEngineMasterEnabled(false);
+    assert.equal(composerMod.composeGuardLayerD0(), '');
+    assert.equal(composerMod.composeStyleLayerD2(), '');
+    engineMod.DesireEngine.setEngineMasterEnabled(true);
 
     // Burn micro queue: micro clears, pinned outfit stays intact
     engineMod.DesireEngine.clearMicroQueue();
@@ -625,11 +686,32 @@ await runGate(9, '四层提示词注入栈、BLOCK最高优先级护栏、A2+A3�
     assert.equal(afterBurn.includes('本轮微操'), false, 'Single-turn micro must burn cleanly');
     assert.ok(afterBurn.includes('暗红真丝晚礼服'), 'Pinned outer outfit must persist across turns');
 
+    // Zero-API live floor status parser
+    const parsed = engineMod.DesireEngine.parseFloorLiveStatus([
+        '【玩家状态】LV: 4 HP: 72/120 MP: 65 ATK: 18 DEF: 14 MAG: 16',
+        '【敌方状态】（芙蕾雅）LV: 9 HP: 160/200 ATK: 30 DEF: 22 MAG: 28',
+        '🩶堕落选项🩶 顺势低头贴近她的靴尖',
+        '🩵白给选项🩵 放弃抵抗任由她按在椅背',
+        '🩷崇拜选项🩷 低声称赞她的压迫气场',
+        '🔪探索选项🔪 留意桌角反光的银钥匙',
+        '隐奸阶段：4阶 恶堕等级：C级',
+        '<nsfw_state_delta>STG: FOREPLAY\nPOS: 靠墙贴近\nWEAR[艾薇尔]: 外层=丝绸长裙半褪 | 内衣=黑色蕾丝 | 下装鞋袜=过膝黑丝 | 饰品=细银颈链\nLOOK[艾薇尔] @锁骨: 泛起浅红吻痕</nsfw_state_delta>',
+    ].join('\n'));
+    assert.equal(parsed.updated, true);
+    const d = engineMod.ensureCharacterDossier('艾薇尔');
+    assert.equal(d.evilWoman.playerLv, 4);
+    assert.equal(d.evilWoman.playerHp, 72);
+    assert.equal(d.evilWoman.fourOptions.fall, '顺势低头贴近她的靴尖');
+    assert.equal(d.stealthCuckold.stage, 4);
+    assert.equal(d.stealthCuckold.corruptGrade, 'C');
+    assert.equal(d.wear.stage, 'FOREPLAY');
+    assert.equal(d.wear.outer, '丝绸长裙半褪');
+    assert.equal(d.hotzones.clavicle.currentNote, '泛起浅红吻痕');
+
     // A5 Conception math verification
     const danger = engineMod.calculateConceptionProbability({ day: 14, protection: 'none', fertilityProfile: 'high' });
     const condom = engineMod.calculateConceptionProbability({ day: 14, protection: 'condom', fertilityProfile: 'normal' });
     assert.ok(danger.probability > condom.probability && condom.probability > 0);
-    const d = engineMod.ensureCharacterDossier('艾薇尔');
     d.cycle.day = 14;
     d.cycle.protection = 'none';
     d.cycle.pregnant = false;
@@ -644,18 +726,18 @@ await runGate(10, '只读边界校验：原版 Sigea-world 仓库零改动', () 
     assert.equal(swStatus, '', `Sigea-world MUST remain untouched, found:\n${swStatus}`);
 });
 
-// Gate 11: Real-Device K80 Pro 394x853 Polish Assertions (Header 🦋 + 6 tabs, 26px swipe clearance, renamed worldbook score+fingerprint, legacy Sigea-world preemption)
-await runGate(11, '真机 394×853 四项专项收口校验 (顶栏🦋防裁切 / 26px翻页避让 / 重命名总库识别 / 旧版零冲突接管)', async () => {
-    // 11a. Header 🦋 shortcut button & clean 6-tab bar in ui_manager.js
+// Gate 11: Real-Device K80 Pro 394x853 Polish Assertions (7-tab isomorphic panel, 26px swipe clearance, renamed worldbook score+fingerprint, legacy Sigea-world preemption)
+await runGate(11, '真机 394×853 四项专项收口校验 (7页签同构面板 / 26px翻页避让 / 重命名总库识别 / 旧版零冲突接管)', async () => {
+    // 11a. Isomorphic 7-tab bar with data-target="desire" & no obsolete header popup icon
     const uiSrc = fs.readFileSync(path.join(rootDir, 'modules', 'ui_manager.js'), 'utf8');
-    assert.ok(uiSrc.includes('id="vde-panel-desire-btn"') && uiSrc.includes('title="打开梵妮莎欲望引擎总控台"'), 'Panel header must mount #vde-panel-desire-btn');
-    assert.equal(uiSrc.includes('data-target="desire-modal"'), false, '7th horizontal tab must be removed so 6 tabs never clip at 394px');
+    assert.equal(uiSrc.includes('id="vde-panel-desire-btn"'), false, 'Obsolete header popup icon #vde-panel-desire-btn must be removed');
+    assert.ok(uiSrc.includes('data-target="desire"') && uiSrc.includes('id="page-desire"'), 'Panel must mount single-row desire primary tab and #page-desire container');
 
     // 11b. 26px bottom swipe-arrow clearance rule in style.css
     const cssText = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
     assert.match(cssText, /@media\s*\(max-width:\s*600px\)[\s\S]*?\.mes\s+\.sw-void-core-dock[\s\S]*?margin-bottom:\s*26px/, 'Mobile CSS must add >=26px bottom clearance for < 2/2 > swipe arrows');
 
-    // 11c. Renamed worldbook "[A1221_4]🔞 Sigea — 色情指导总库" score 55 + isLikelyV10Book(UID 0 + UID 9397 + >500 entries) vs normal lorebook rejection
+    // 11c. Renamed worldbook "[A1221_4]🔞 Sigea — 色情指导总库" score 55 + isLikelyV10Book vs normal lorebook rejection
     const renamedBook = '[A1221_4]🔞 Sigea — 色情指导总库';
     const ordinaryLore = '[A1221_1] Sigea — 世界观与地理设定';
     const decoySmallBook = '[A1221_9] 色情指导笔记（仅20条）';
@@ -715,6 +797,60 @@ await runGate(11, '真机 394×853 四项专项收口校验 (顶栏🦋防裁切
     globalThis.window.__SIGEA_WORLD_INITIALIZED__ = prevInitFlag;
 });
 
+// Gate 12: Purifier <details> rescue + machine-tag stripping + Offline built-in catalog fallback
+await runGate(12, 'Purifier 尾随折叠块救援与机读标签剥离 + 离线模式内置词库无报错直查', async () => {
+    // 12a. Purifier rescues trailing <details> placed outside </content> and strips <nsfw_state_delta> / <nsfw_char_init> / <vde_state_patch>
+    const rawMsg = [
+        '<thinking>内部推理忽略</thinking>',
+        '<content>',
+        '艾薇尔轻声应答，垂眼整理微乱的袖口。',
+        '<nsfw_state_delta>STG: TEASE\nWEAR[艾薇尔]: 外层=丝绸衬衫</nsfw_state_delta>',
+        '<nsfw_char_init>POS: 窗边站立</nsfw_char_init>',
+        '<vde_state_patch>{"mood":"平静"}</vde_state_patch>',
+        '</content>',
+        '<details><summary>幕后心理暗流</summary>她悄悄攥紧了掌心，留意到对方走近的脚步。</details>',
+    ].join('\n');
+
+    const purified = purifierMod.purifyMessage(rawMsg);
+    assert.ok(purified.includes('艾薇尔轻声应答'), 'Main story inside <content> must remain');
+    assert.ok(purified.includes('幕后心理暗流') && purified.includes('悄悄攥紧了掌心'), 'Trailing <details> outside </content> MUST be rescued');
+    assert.equal(purified.includes('nsfw_state_delta'), false, '<nsfw_state_delta> MUST be stripped');
+    assert.equal(purified.includes('STG: TEASE'), false, '<nsfw_state_delta> payload MUST be stripped');
+    assert.equal(purified.includes('nsfw_char_init'), false, '<nsfw_char_init> MUST be stripped');
+    assert.equal(purified.includes('vde_state_patch'), false, '<vde_state_patch> MUST be stripped');
+
+    // FastChannel stripper must strip both machine tags AND <details> behind-the-scenes folds
+    const fcClean = projectorMod.stripProseForFastChannel(rawMsg);
+    assert.ok(fcClean.includes('艾薇尔轻声应答'), 'FastChannel prose must retain main narrative');
+    assert.equal(fcClean.includes('STG: TEASE'), false, 'FastChannel prose must strip <nsfw_state_delta>');
+    assert.equal(fcClean.includes('幕后心理暗流'), false, 'FastChannel prose must strip <details> behind fold');
+
+    // 12b. Offline mode listDesireWorldbookEntries & readEntryByUid seamlessly fall back to BUILTIN_OFFLINE_CATALOG
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 503 });
+    try {
+        wbBridgeMod.clearDesireWorldbookCache();
+        wbBridgeMod.setDetectedBookForTest('', false);
+        const prov = await wbBridgeMod.ensureBuiltinWorldbookProvisioned();
+        assert.equal(prov.ok, true);
+        assert.equal(prov.offlineBuiltin, true);
+
+        const listed = await wbBridgeMod.listDesireWorldbookEntries({ page: 1, pageSize: 25 });
+        assert.equal(listed.ok, true, 'Offline listDesireWorldbookEntries must succeed without throwing');
+        assert.equal(listed.offlineBuiltin, true);
+        assert.ok(listed.total > 0 && listed.items.length > 0, 'Offline catalog must return built-in entries');
+
+        const suiteListed = await wbBridgeMod.listDesireWorldbookEntries({ suiteId: 'A1_evil_woman', page: 1, pageSize: 25 });
+        assert.equal(suiteListed.ok, true);
+        assert.equal(suiteListed.total, 63, `Offline suite query for A1_evil_woman should list all 63 unique entries, got ${suiteListed.total}`);
+
+        const read0 = await wbBridgeMod.readEntryByUid(0);
+        assert.ok(read0 && read0.entry && read0.entry.uid === 0 && read0.offlineBuiltin === true, 'Offline readEntryByUid(0) must return built-in entry');
+    } finally {
+        globalThis.fetch = prevFetch;
+    }
+});
+
 const failed = results.filter(r => !r.ok);
-console.log(`\n=== Vanessa Desire Engine v1.1.1 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
+console.log(`\n=== Vanessa Desire Engine v1.1.2 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
 if (failed.length > 0) process.exit(1);

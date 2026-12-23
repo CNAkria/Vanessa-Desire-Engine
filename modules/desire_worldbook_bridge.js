@@ -1,8 +1,18 @@
-// modules/desire_worldbook_bridge.js — Live bidirectional V10.4 worldbook reader/writer with unknown-field preservation
+// modules/desire_worldbook_bridge.js — Built-in 14,209-entry worldbook auto-provisioning, offline catalog fallback & unknown-field preservation
 
 import { getSTContext, getRequestHeadersSafe, userState, saveState } from './storage.js';
 import { discoverWorldbooks, ensureWorldNamesLoaded, normalizeBookName } from './worldbook_bridge.js';
-import { V10_4_META } from './desire_data/v10_4_registry.js';
+import {
+    V10_4_META,
+    BUILTIN_OFFLINE_CATALOG,
+    V10_4_UID_LABELS,
+    SYSTEM_SUITES_14,
+} from './desire_data/v10_4_registry.js';
+
+export const BUILTIN_WORLDBOOK_NAME = V10_4_META.builtinBookName || '梵妮莎的欲望引擎_内置主世界书';
+const BUILTIN_VERSION_TAG = '1.1.2';
+const BUILTIN_MIN_ENTRIES = 14000;
+const BUILTIN_FALLBACK_GZ_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 
 const CACHE_TTL_MS = 60 * 1000;
 const DEBOUNCE_WRITE_MS = 180;
@@ -14,9 +24,33 @@ const pendingFlushResolvers = new Map(); // bookName -> Array<resolve>
 
 let detectedBookName = '';
 let verifiedBookLoaded = false;
+let offlineBuiltinMode = false;
+let initialPullCompleted = false;
+let userMutatedUidInSession = false;
+
+export function markUserUidMutation() {
+    userMutatedUidInSession = true;
+}
+
+export function resetWorldbookPullGuardForTest() {
+    initialPullCompleted = false;
+    userMutatedUidInSession = false;
+}
+
+function resolveBuiltinAssetGzUrl() {
+    try {
+        const metaUrl = import.meta && import.meta.url;
+        if (metaUrl) {
+            return new URL('../assets/vanessa_builtin_worldbook_v1_1.json.gz', metaUrl).href;
+        }
+    } catch {
+        // IIFE / srcdoc sandbox safe fallback
+    }
+    return BUILTIN_FALLBACK_GZ_URL;
+}
 
 export const BOOK_NAME_SCORE_RULES = Object.freeze([
-    { re: /终极五骨架重构版_v10|NSFW世界书_终极五骨架/i, score: 100 },
+    { re: /梵妮莎的欲望引擎_内置主世界书|终极五骨架重构版_v10|NSFW世界书_终极五骨架/i, score: 100 },
     { re: /色情指导世界书_通用全量版_v10/i, score: 95 },
     { re: /(?:NSFW世界书|色情指导世界书|五骨架|欲望引擎)/i, score: 80 },
     { re: /(?:色情指导|色情总库|🔞.*(?:色情|指导|总库)|\bNSFW\b)/i, score: 55 },
@@ -100,10 +134,14 @@ export function getDesireWorldbookStatus() {
     const manual = String(userState.desireEngine?.boundWorldbookName || '').trim();
     const activeName = manual || detectedBookName || '';
     const available = discoverWorldbooks().filter(b => !b.isEmbedded).map(b => b.rawName);
+    const isOffline = Boolean(!verifiedBookLoaded && offlineBuiltinMode);
     return {
         linked: Boolean(activeName && verifiedBookLoaded),
-        bookName: verifiedBookLoaded ? activeName : '',
-        configuredBookName: activeName,
+        offlineBuiltin: isOffline,
+        bookName: verifiedBookLoaded ? activeName : (isOffline ? BUILTIN_WORLDBOOK_NAME : ''),
+        builtinBookName: BUILTIN_WORLDBOOK_NAME,
+        totalEntries: Number(V10_4_META?.totalEntries) || 14209,
+        configuredBookName: activeName || BUILTIN_WORLDBOOK_NAME,
         manualBookName: manual,
         availableBooks: available,
     };
@@ -204,6 +242,111 @@ function findRawEntryRecord(entries, uid) {
     return null;
 }
 
+/**
+ * Automatically provision the 14,209-entry built-in main worldbook into SillyTavern when backend is reachable.
+ * Gracefully enters offline built-in catalog mode in frontend sandboxes or unit tests with zero thrown errors.
+ */
+export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) {
+    const existingBuiltin = await fetchDesireWorldbook(BUILTIN_WORLDBOOK_NAME, { forceRefresh: force }).catch(() => null);
+    if (existingBuiltin && existingBuiltin.entries) {
+        const count = Object.keys(existingBuiltin.entries).length;
+        const ver = existingBuiltin.extensions?.vde_builtin_version;
+        if (!force && ver === BUILTIN_VERSION_TAG && count >= BUILTIN_MIN_ENTRIES) {
+            detectedBookName = BUILTIN_WORLDBOOK_NAME;
+            verifiedBookLoaded = true;
+            offlineBuiltinMode = false;
+            return { ok: true, provisioned: false, offlineBuiltin: false, bookName: BUILTIN_WORLDBOOK_NAME };
+        }
+    }
+
+    // Attempt to fetch & gunzip the bundled worldbook asset, then save to SillyTavern backend
+    if (typeof fetch === 'function' && typeof DecompressionStream === 'function') {
+        try {
+            const gzUrl = resolveBuiltinAssetGzUrl();
+            const resp = await fetch(gzUrl);
+            if (resp && resp.ok && resp.body) {
+                const decompressed = resp.body.pipeThrough(new DecompressionStream('gzip'));
+                const rawText = await new Response(decompressed).text();
+                const parsed = JSON.parse(rawText);
+                if (parsed && typeof parsed === 'object' && parsed.entries && typeof parsed.entries === 'object') {
+                    const uidStates = userState.desireEngine?.uidStates;
+                    if (uidStates && typeof uidStates === 'object') {
+                        for (const [uidStr, enabled] of Object.entries(uidStates)) {
+                            const found = findRawEntryRecord(parsed.entries, Number(uidStr));
+                            if (found && found.entry) {
+                                found.entry.disable = !Boolean(enabled);
+                            }
+                        }
+                    }
+                    parsed.extensions = {
+                        ...(parsed.extensions && typeof parsed.extensions === 'object' ? parsed.extensions : {}),
+                        vde_builtin_version: BUILTIN_VERSION_TAG,
+                    };
+                    const saved = await saveDesireWorldbookData(BUILTIN_WORLDBOOK_NAME, parsed);
+                    if (saved) {
+                        detectedBookName = BUILTIN_WORLDBOOK_NAME;
+                        verifiedBookLoaded = true;
+                        offlineBuiltinMode = false;
+                        return { ok: true, provisioned: true, offlineBuiltin: false, bookName: BUILTIN_WORLDBOOK_NAME };
+                    }
+                }
+            }
+        } catch {
+            // Sandbox / offline environment: silently fall through to offline built-in mode
+        }
+    }
+
+    // Fallback: if an existing V10 book is bound and loaded in ST, keep it; otherwise enter offline built-in mode
+    if (existingBuiltin && existingBuiltin.entries && Object.keys(existingBuiltin.entries).length > 500) {
+        detectedBookName = BUILTIN_WORLDBOOK_NAME;
+        verifiedBookLoaded = true;
+        offlineBuiltinMode = false;
+        return { ok: true, provisioned: false, offlineBuiltin: false, bookName: BUILTIN_WORLDBOOK_NAME };
+    }
+
+    offlineBuiltinMode = true;
+    return { ok: true, provisioned: false, offlineBuiltin: true, bookName: BUILTIN_WORLDBOOK_NAME };
+}
+
+/**
+ * Sync built-in worldbook global activation with engine master toggle in real SillyTavern environments.
+ */
+export function syncBuiltinWorldbookGlobalActivation(enabled = true) {
+    if (!verifiedBookLoaded || !detectedBookName) return false;
+    const targetName = detectedBookName;
+    let touched = false;
+
+    const ctx = getSTContext();
+    const globalSelect = ctx?.extensionSettings?.world_info?.globalSelect;
+    if (Array.isArray(globalSelect)) {
+        const idx = globalSelect.indexOf(targetName);
+        if (enabled && idx === -1) {
+            globalSelect.push(targetName);
+            touched = true;
+        } else if (!enabled && idx >= 0) {
+            globalSelect.splice(idx, 1);
+            touched = true;
+        }
+        if (touched) {
+            try { ctx.saveSettingsDebounced?.(); } catch { /* ignore */ }
+        }
+    }
+
+    if (typeof document !== 'undefined') {
+        const opts = document.querySelectorAll('#world_info option');
+        opts.forEach(opt => {
+            const label = String(opt.textContent || '').trim();
+            const val = String(opt.value || '').trim();
+            if (label === targetName || val === targetName) {
+                opt.selected = Boolean(enabled);
+                touched = true;
+            }
+        });
+    }
+
+    return touched;
+}
+
 export async function detectAndBindDesireWorldbook({ forceRefresh = false } = {}) {
     await ensureWorldNamesLoaded(forceRefresh).catch(() => {});
     const allBooks = discoverWorldbooks().filter(b => !b.isEmbedded).map(b => b.rawName);
@@ -214,11 +357,12 @@ export async function detectAndBindDesireWorldbook({ forceRefresh = false } = {}
         detectedBookName = exact || manual;
         const data = await fetchDesireWorldbook(detectedBookName, { forceRefresh });
         verifiedBookLoaded = Boolean(data && data.entries);
+        if (verifiedBookLoaded) offlineBuiltinMode = false;
         return getDesireWorldbookStatus();
     }
 
     const activeSet = new Set(getActiveWorldbookCandidates());
-    const pool = [...new Set([...activeSet, ...allBooks])];
+    const pool = [...new Set([BUILTIN_WORLDBOOK_NAME, ...activeSet, ...allBooks])];
     const ranked = pool
         .map(name => ({
             name,
@@ -236,8 +380,13 @@ export async function detectAndBindDesireWorldbook({ forceRefresh = false } = {}
         if (isLikelyV10Book(data)) {
             detectedBookName = cand.name;
             verifiedBookLoaded = true;
+            offlineBuiltinMode = false;
             break;
         }
+    }
+
+    if (!verifiedBookLoaded) {
+        offlineBuiltinMode = true;
     }
 
     return getDesireWorldbookStatus();
@@ -251,7 +400,12 @@ export async function setManualDesireWorldbook(bookName) {
     return detectAndBindDesireWorldbook({ forceRefresh: true });
 }
 
-export async function pullEnabledStatesFromWorldbook(bookName = '') {
+export async function pullEnabledStatesFromWorldbook(bookName = '', { force = false } = {}) {
+    // Only pull on initial cold start before user manually toggles switches in this session;
+    // never overwrite user's in-memory uidStates or native enabledSystems on later panel opens.
+    if (!force && (initialPullCompleted || userMutatedUidInSession)) {
+        return { ok: true, skipped: true, syncedCount: 0, bookName: detectedBookName || '' };
+    }
     const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || '').trim();
     if (!target) {
         verifiedBookLoaded = false;
@@ -262,8 +416,13 @@ export async function pullEnabledStatesFromWorldbook(bookName = '') {
         verifiedBookLoaded = false;
         return { ok: false, syncedCount: 0 };
     }
+    if (!force && userMutatedUidInSession) {
+        return { ok: true, skipped: true, syncedCount: 0, bookName: target };
+    }
     verifiedBookLoaded = true;
+    offlineBuiltinMode = false;
     detectedBookName = target;
+    initialPullCompleted = true;
 
     const uidStates = userState.desireEngine?.uidStates;
     let syncedCount = 0;
@@ -365,18 +524,58 @@ export function batchSetUidsEnabled(uidEnabledMap, { bookName = '', immediate = 
     });
 }
 
+function buildOfflineCatalogEntry(uid) {
+    const numUid = Number(uid);
+    const uidStates = userState.desireEngine?.uidStates || {};
+    const hit = Array.isArray(BUILTIN_OFFLINE_CATALOG)
+        ? BUILTIN_OFFLINE_CATALOG.find(it => Number(it.uid) === numUid)
+        : null;
+    const label = V10_4_UID_LABELS?.[String(numUid)] || '';
+    if (!hit && !label) return null;
+    const comment = hit?.comment || label || `内置词条 #${numUid}`;
+    const preview = hit?.preview || `该词条已集成于内置主世界书（UID #${numUid}），在实机酒馆中自动挂载并同步完整正文。`;
+    return {
+        uid: numUid,
+        comment,
+        key: Array.isArray(hit?.key) ? [...hit.key] : [],
+        keysecondary: [],
+        content: preview,
+        disable: !Boolean(uidStates[String(numUid)]),
+        constant: Boolean(hit?.constant),
+        position: hit?.position ?? 4,
+        depth: hit?.depth ?? 2,
+        order: hit?.order ?? 100,
+    };
+}
+
 export async function readEntryByUid(uid, bookName = '') {
     const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || '').trim();
-    if (!target) return null;
-    const data = await fetchDesireWorldbook(target, { forceRefresh: false });
-    if (!data || !data.entries) return null;
-    verifiedBookLoaded = true;
-    const found = findRawEntryRecord(data.entries, uid);
-    if (!found || !found.entry) return null;
+    if (target) {
+        const data = await fetchDesireWorldbook(target, { forceRefresh: false });
+        if (data && data.entries) {
+            verifiedBookLoaded = true;
+            offlineBuiltinMode = false;
+            const found = findRawEntryRecord(data.entries, uid);
+            if (found && found.entry) {
+                return {
+                    bookName: target,
+                    offlineBuiltin: false,
+                    recordKey: found.key,
+                    entry: { ...found.entry },
+                };
+            }
+        }
+    }
+
+    // Seamless fallback to built-in offline catalog
+    const offlineEntry = buildOfflineCatalogEntry(uid);
+    if (!offlineEntry) return null;
+    offlineBuiltinMode = true;
     return {
-        bookName: target,
-        recordKey: found.key,
-        entry: { ...found.entry },
+        bookName: BUILTIN_WORLDBOOK_NAME,
+        offlineBuiltin: true,
+        recordKey: String(offlineEntry.uid),
+        entry: offlineEntry,
     };
 }
 
@@ -384,14 +583,15 @@ export async function readEntryByUid(uid, bookName = '') {
  * In-place update of a worldbook entry preserving 100% of all unknown fields (e.g. delayUntilRecursion, preventRecursion).
  */
 export async function updateEntryByUid(uid, patch = {}, bookName = '') {
-    const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || '').trim();
+    const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || BUILTIN_WORLDBOOK_NAME).trim();
     if (!target || !patch || typeof patch !== 'object') {
-        return { ok: false, error: '未绑定有效色情主世界书' };
+        return { ok: false, error: '当前未连接到可写酒馆世界书服务' };
     }
     const data = await fetchDesireWorldbook(target, { forceRefresh: false });
     if (!data || !data.entries) {
         verifiedBookLoaded = false;
-        return { ok: false, error: '无法读取目标世界书数据' };
+        offlineBuiltinMode = true;
+        return { ok: false, error: '当前处于内置离线直连模式，仅在真实酒馆中支持写回世界书正文' };
     }
     verifiedBookLoaded = true;
 
@@ -434,31 +634,133 @@ export async function updateEntryByUid(uid, patch = {}, bookName = '') {
     };
 }
 
+function queryOfflineBuiltinCatalog({ l2Token = '', l1Token = '', suiteId = '', query = '', page = 1, pageSize = 25 } = {}) {
+    const uidStates = userState.desireEngine?.uidStates || {};
+    const qLower = String(query || '').trim().toLowerCase();
+    const tok2 = String(l2Token || '').trim();
+    const tok1 = String(l1Token || '').trim();
+    const targetSuite = String(suiteId || '').trim();
+    const suiteDef = targetSuite ? SYSTEM_SUITES_14[targetSuite] : null;
+    const suiteUidSet = suiteDef ? new Set((suiteDef.allUids || []).map(Number)) : null;
+
+    const poolMap = new Map();
+    for (const it of (BUILTIN_OFFLINE_CATALOG || [])) {
+        if (!it) continue;
+        poolMap.set(Number(it.uid), it);
+    }
+    // Ensure every entry of a queried suite is represented even if outside the top 1,200 offline index
+    if (suiteDef && Array.isArray(suiteDef.entries)) {
+        for (const se of suiteDef.entries) {
+            const u = Number(se.uid);
+            if (!poolMap.has(u)) {
+                poolMap.set(u, {
+                    uid: u,
+                    comment: se.label || V10_4_UID_LABELS?.[String(u)] || `词条 #${u}`,
+                    constant: Boolean(se.core),
+                    suiteId: targetSuite,
+                    key: [],
+                    position: 4,
+                    depth: 2,
+                    order: 100,
+                    preview: `${suiteDef.title} · ${se.core ? '核心条目' : '可选扩展子条目'}（已内置集成）`,
+                });
+            }
+        }
+    }
+
+    const matched = [];
+    for (const it of poolMap.values()) {
+        const uid = Number(it.uid);
+        const comment = String(it.comment || V10_4_UID_LABELS?.[String(uid)] || '');
+        const keys = Array.isArray(it.key) ? it.key.map(String) : [];
+        const preview = String(it.preview || '');
+
+        if (targetSuite) {
+            const hitSuite = it.suiteId === targetSuite || (suiteUidSet && suiteUidSet.has(uid));
+            if (!hitSuite) continue;
+        }
+        if (tok2) {
+            const hasTok2 = keys.some(x => x.includes(tok2));
+            if (!hasTok2) continue;
+        } else if (tok1) {
+            const hasTok1 = keys.some(x => x.includes(tok1));
+            if (!hasTok1) continue;
+        }
+        if (qLower) {
+            const hit = comment.toLowerCase().includes(qLower)
+                || String(uid) === qLower
+                || keys.some(x => x.toLowerCase().includes(qLower))
+                || preview.toLowerCase().includes(qLower);
+            if (!hit) continue;
+        }
+
+        matched.push({
+            uid,
+            comment,
+            key: keys,
+            keysecondary: [],
+            disable: !Boolean(uidStates[String(uid)]),
+            constant: Boolean(it.constant),
+            position: it.position ?? 4,
+            depth: it.depth ?? 2,
+            order: it.order ?? 100,
+            contentPreview: preview.slice(0, 140),
+            contentLength: preview.length,
+        });
+    }
+
+    matched.sort((a, b) => a.uid - b.uid);
+    const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 25));
+    const pageCount = Math.max(1, Math.ceil(matched.length / safePageSize));
+    const safePage = Math.max(1, Math.min(pageCount, Number(page) || 1));
+    const start = (safePage - 1) * safePageSize;
+
+    offlineBuiltinMode = true;
+    return {
+        ok: true,
+        offlineBuiltin: true,
+        bookName: BUILTIN_WORLDBOOK_NAME,
+        total: matched.length,
+        page: safePage,
+        pageCount,
+        items: matched.slice(start, start + safePageSize),
+    };
+}
+
 /**
- * List entries matching an L2 token (e.g. ⟦L2_2_1⟧ in key/keysecondary) or full-text search, paginated by 25 per page.
+ * List entries matching an L2 token (e.g. ⟦L2_2_1⟧), suiteId, or full-text search, paginated by 25 per page.
+ * Automatically falls back to BUILTIN_OFFLINE_CATALOG when SillyTavern backend is unavailable.
  */
 export async function listDesireWorldbookEntries({
     l2Token = '',
     l1Token = '',
+    suiteId = '',
     query = '',
     page = 1,
     pageSize = 25,
     bookName = '',
+    allowOfflineFallback = true,
 } = {}) {
     const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || '').trim();
-    if (!target) {
-        return { ok: false, bookName: '', total: 0, page: 1, pageCount: 1, items: [] };
-    }
-    const data = await fetchDesireWorldbook(target, { forceRefresh: false });
+    const data = target ? await fetchDesireWorldbook(target, { forceRefresh: false }) : null;
+
     if (!data || !data.entries) {
         verifiedBookLoaded = false;
-        return { ok: false, bookName: target, total: 0, page: 1, pageCount: 1, items: [] };
+        if (allowOfflineFallback) {
+            return queryOfflineBuiltinCatalog({ l2Token, l1Token, suiteId, query, page, pageSize });
+        }
+        return { ok: false, offlineBuiltin: false, bookName: target, total: 0, page: 1, pageCount: 1, items: [] };
     }
     verifiedBookLoaded = true;
+    offlineBuiltinMode = false;
 
     const qLower = String(query || '').trim().toLowerCase();
     const tok2 = String(l2Token || '').trim();
     const tok1 = String(l1Token || '').trim();
+    const targetSuite = String(suiteId || '').trim();
+    const suiteUidSet = targetSuite && SYSTEM_SUITES_14[targetSuite]
+        ? new Set((SYSTEM_SUITES_14[targetSuite].allUids || []).map(Number))
+        : null;
 
     const matched = [];
     for (const [k, raw] of Object.entries(data.entries)) {
@@ -468,6 +770,8 @@ export async function listDesireWorldbookEntries({
         const keys = Array.isArray(raw.key) ? raw.key.map(String) : [];
         const keys2 = Array.isArray(raw.keysecondary) ? raw.keysecondary.map(String) : [];
         const content = String(raw.content || '');
+
+        if (suiteUidSet && !suiteUidSet.has(uid)) continue;
 
         if (tok2) {
             const hasTok2 = keys.some(x => x.includes(tok2)) || keys2.some(x => x.includes(tok2));
@@ -509,6 +813,7 @@ export async function listDesireWorldbookEntries({
 
     return {
         ok: true,
+        offlineBuiltin: false,
         bookName: target,
         total: matched.length,
         page: safePage,
@@ -520,4 +825,5 @@ export async function listDesireWorldbookEntries({
 export function setDetectedBookForTest(bookName, verified = false) {
     detectedBookName = String(bookName || '');
     verifiedBookLoaded = Boolean(detectedBookName && verified);
+    if (verifiedBookLoaded) offlineBuiltinMode = false;
 }

@@ -83,7 +83,11 @@ export function stripProseForFastChannel(rawMes) {
     // Unwrap <hidden>
     text = text.replace(/<\/?hidden(?:\s[^>]*)?>/gi, '');
 
-    // Strip non-narrative widgets
+    // Strip non-narrative widgets, machine-readable VDE tags & behind-the-scenes <details> blocks
+    text = text.replace(/<nsfw_state_delta(?:\s[^>]*)?>[\s\S]*?<\/nsfw_state_delta>/gi, '');
+    text = text.replace(/<nsfw_char_init(?:\s[^>]*)?>[\s\S]*?<\/nsfw_char_init>/gi, '');
+    text = text.replace(/<vde_state_patch(?:\s[^>]*)?>[\s\S]*?<\/vde_state_patch>/gi, '');
+    text = text.replace(/<details(?:\s[^>]*)?>[\s\S]*?<\/details>/gi, '');
     text = text.replace(/<sumUp(?:\s[^>]*)?>[\s\S]*?<\/sumUp>/gi, '');
     text = text.replace(/<pose(?:\s[^>]*)?>[\s\S]*?<\/pose>/gi, '');
     text = text.replace(/(?<!`)<(?:choices|行动选项)>[\s\S]*?(?:<\/(?:choices|行动选项)>|$)/gi, '');

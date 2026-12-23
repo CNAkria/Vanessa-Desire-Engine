@@ -146,10 +146,18 @@ export function purifyMessage(rawText, options = null) {
         text = text.replace(/^[ \t]*\[Output Channel:[^\r\n]*\][ \t]*\r?\n?/gmi, '');
         text = text.replace(/^[ \t]*\[Antigravity IDE Viewport[^\r\n]*\][ \t]*\r?\n?/gmi, '');
 
-        // Step 3: Extract <content> body if present; smoothly keep full remaining text if absent
+        // Step 3: Extract <content> body if present; rescue any trailing <details> fold blocks placed outside </content>
         const contentMatches = [...text.matchAll(/<content(?:\s[^>]*)?>([\s\S]*?)(?:<\/content>|$)/gi)];
         if (contentMatches.length > 0) {
-            const extracted = contentMatches.map(m => m[1]).join('\n\n').trim();
+            let extracted = contentMatches.map(m => m[1]).join('\n\n').trim();
+            const lastCloseIdx = text.toLowerCase().lastIndexOf('</content>');
+            if (lastCloseIdx >= 0) {
+                const trailing = text.slice(lastCloseIdx + '</content>'.length);
+                const rescuedDetails = trailing.match(/<details(?:\s[^>]*)?>[\s\S]*?<\/details>/gi);
+                if (rescuedDetails && rescuedDetails.length > 0) {
+                    extracted = `${extracted}\n\n${rescuedDetails.join('\n\n')}`.trim();
+                }
+            }
             if (extracted) {
                 text = extracted;
             }
@@ -160,7 +168,10 @@ export function purifyMessage(rawText, options = null) {
         // Handle unclosed <hidden> gracefully
         text = text.replace(/<\/?hidden(?:\s[^>]*)?>/gi, '');
 
-        // Step 5: Strip trailing non-body widgets
+        // Step 5: Strip trailing non-body widgets & machine-readable VDE state tags
+        text = text.replace(/<nsfw_state_delta(?:\s[^>]*)?>[\s\S]*?<\/nsfw_state_delta>/gi, '');
+        text = text.replace(/<nsfw_char_init(?:\s[^>]*)?>[\s\S]*?<\/nsfw_char_init>/gi, '');
+        text = text.replace(/<vde_state_patch(?:\s[^>]*)?>[\s\S]*?<\/vde_state_patch>/gi, '');
         text = text.replace(/<sumUp(?:\s[^>]*)?>[\s\S]*?<\/sumUp>/gi, '');
         text = text.replace(/<pose(?:\s[^>]*)?>[\s\S]*?<\/pose>/gi, '');
         text = text.replace(

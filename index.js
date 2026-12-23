@@ -1,4 +1,4 @@
-// index.js — Vanessa Desire Engine v1.1.1 (Sigea-world v4.3.2 full shell) native ES module entry point
+// index.js — Vanessa Desire Engine v1.1.2 (Sigea-world v4.3.2 full shell) native ES module entry point
 
 import { validateState, getSTContext } from './modules/storage.js';
 import { loadSigeaSeed } from './modules/persona.js';
@@ -49,8 +49,8 @@ export function registerVanessaVoidCoreTab() {
     return registerVoidCoreTab({
         id: 'desire',
         icon: '🦋',
-        label: '欲望',
-        short: '欲望',
+        label: '引擎',
+        short: '引擎',
         title: '梵妮莎欲望引擎',
         getSig: () => getDesireDrawerSignature(),
         render: (opts) => renderDesireDrawerPane(opts),
@@ -73,12 +73,13 @@ async function boot() {
             validateState();
             await loadSigeaSeed();
 
-            // Register 4th Void Core capsule [🦋 欲望] via native modular registry
+            // Register 4th Void Core capsule [🦋 引擎] via native modular registry
             registerVanessaVoidCoreTab();
             DesireMasterModal.configure({
                 onRefreshHost: () => OptionDock.mountOrUpdate(),
+                onOpenPanelTab: (tab) => UIManager.openDesireTab(tab),
             });
-            await DesireEngine.init();
+            // Initialize DesireEngine state synchronously (0ms UI mount), then provision/sync 14,209-entry built-in worldbook asynchronously in background
             DesirePromptComposer.syncDesirePrompts();
 
             EntityManager.assistant = assistantManager;
@@ -142,7 +143,12 @@ async function boot() {
                     window.SigeaWorld = apiSurface;
                 }
             }
-            console.log('[Vanessa Desire Engine] v1.1.1 (Sigea shell v4.3.2) initialized successfully.');
+            console.log('[Vanessa Desire Engine] v1.1.2 (Sigea shell v4.3.2) initialized successfully.');
+            DesireEngine.init().then(() => {
+                DesirePromptComposer.syncDesirePrompts();
+                UIManager.refreshWorldbookStatus?.();
+                DesireEngine.emitChange('wb_ready');
+            }).catch(() => {});
         } catch (err) {
             console.error('[Vanessa Desire Engine] Boot error:', err);
         } finally {

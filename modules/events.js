@@ -180,6 +180,16 @@ export const EventManager = {
             FastChannel.clearCompletedFloors();
             syncThoughtFoldPrompt();
             syncDesirePrompts();
+            try {
+                const curChat = getSTContext()?.chat || [];
+                for (let i = curChat.length - 1; i >= 0; i--) {
+                    const m = curChat[i];
+                    if (m && !m.is_user && !m.is_system && m.mes) {
+                        DesireEngine.parseFloorLiveStatus(m.mes);
+                        break;
+                    }
+                }
+            } catch { /* ignore */ }
             setTimeout(() => {
                 this.ui?.mountTopbarEntry?.();
                 this.ui?.mountWandMenuEntry?.();
