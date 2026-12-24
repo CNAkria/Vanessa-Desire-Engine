@@ -283,7 +283,7 @@ await runGate(1, '第一层欲望系统预设：V9 默认基准 56 项复位与�
     const resetRes = engineMod.DesireEngine.resetToV9Baseline({ immediateSync: false });
     assert.equal(resetRes.ok, true);
     const enabledUids = Object.entries(de.uidStates).filter(([, v]) => Boolean(v)).map(([k]) => Number(k));
-    assert.equal(enabledUids.length, 56, 'V9 default preset must enable exact 56 UIDs');
+    assert.equal(enabledUids.length, 55, 'V9 default preset must enable exact 55 clean baseline UIDs (UID 9400 removed in v1.4.0)');
     assert.equal(de.uidStates['9404'], false, 'Orientation 9404 must be OFF after V9 reset');
     assert.equal(de.uidStates['9405'], false, 'Orientation 9405 must be OFF after V9 reset');
     assert.equal(de.paradoxSim.enabled, false, 'Paradox simulation must be OFF after V9 reset');
@@ -479,7 +479,7 @@ await runGate(3, '跨宿主内置世界书热升级 (14,209→15,677)、双路�
         wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
         const prov = await wbBridgeMod.ensureBuiltinWorldbookProvisioned({ force: true });
         assert.equal(prov.ok, true);
-        assert.ok(seenGzUrl.includes('?v=1.2.2'), `Builtin gz URL must carry cache-busting ?v=1.2.2, got ${seenGzUrl}`);
+        assert.ok(seenGzUrl.includes('?v=1.4.0'), `Builtin gz URL must carry cache-busting ?v=1.4.0, got ${seenGzUrl}`);
         assert.equal(seenGzCache, 'no-store', 'Builtin gz fetch must specify cache: no-store');
         assert.equal(prov.upgraded, true, 'Old 14,209-entry book MUST trigger automatic hot-upgrade');
         assert.equal(Object.keys(hostBook.entries).length, 15677, 'Upgraded host book MUST contain exact 15,677 entries');

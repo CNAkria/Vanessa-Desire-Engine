@@ -1,8 +1,8 @@
-// modules/config.js — Vanessa Desire Engine v1.3.0 (Sigea-world v4.3.3 full shell) core constants & defaults
+// modules/config.js — Vanessa Desire Engine v1.4.0 (Sigea-world v4.3.3 full shell) core constants & defaults
 
 export const EXTENSION_NAME = 'Vanessa-Desire-Engine';
 export const DISPLAY_NAME = '🦋 梵妮莎的欲望引擎';
-export const EXTENSION_VERSION = '1.3.0';
+export const EXTENSION_VERSION = '1.4.0';
 export const CORE_SHELL_VERSION = '4.3.3';
 export const SCHEMA_VERSION = 2;
 export const SETTINGS_KEY = 'vanessa_desire_engine';
@@ -696,7 +696,7 @@ export const DEFAULT_GLOBAL_STATE = {
     showVoidCoreDock: true,            // Independent master switch for bottom Void Core dock bar (OFF hides bar only; keeps prose colorizer & comments active)
     enableProseColorizer: true,
     enableActionChoices: true,
-    enableThoughtFold: true,           // Default ON: click-to-expand borderless role inner thoughts (🎭 角色名)
+    enableThoughtFold: false,          // Default OFF in v1.4.0 (zero stealth @D2 injection on user presets)
     optionCardStyle: 'style_2',        // 'style_1' | 'style_2' | 'style_3' | 'style_4'
     voidCoreBusyEffect: 'b2_bar_reflect', // 'b2_bar_reflect' (B2-A) | 'b2_brain_reflect' (B2-B)
     forceOverrideLegacyRenderer: false,

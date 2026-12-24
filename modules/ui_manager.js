@@ -289,7 +289,6 @@ export const UIManager = {
         node.querySelector('#sw-st-open-panel')?.addEventListener('click', () => this.openModal());
         node.querySelector('#sw-st-open-desire-master')?.addEventListener('click', () => DesireMasterModal.open());
         node.querySelector('#sw-st-manual-comment')?.addEventListener('click', () => assistantManager.manualComment());
-        node.querySelector('#sw-st-check-update')?.addEventListener('click', () => UpdateManager.checkUpdate(false));
 
         // ==================== Section A: Channel B Companion & Cortex API + Options ====================
         node.querySelector('#sw-st-api-preset-select')?.addEventListener('change', (e) => {
@@ -1882,7 +1881,7 @@ export const UIManager = {
             <div id="cfg-msg" style="font-size:10px; color:#aaa; margin-top:5px;"></div>
             <div style="font-size:10px; color:#777; margin-top:6px; display:flex; justify-content:space-between; align-items:center;">
                 <span>梵妮莎的欲望引擎 v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span>
-                <button id="cfg-check-update" class="tool-btn" style="font-size:10px; padding:2px 8px;">检查更新</button>
+                <span style="opacity:0.75;">酒馆扩展管理更新</span>
             </div>
         `;
     },
@@ -3879,7 +3878,6 @@ export const UIManager = {
                     : '当前角色的记忆、数值与私聊已格式化。');
             });
         });
-        on('cfg-check-update', 'click', () => UpdateManager.checkUpdate(false));
     },
 
     setToolboxStyleMode(mode) {

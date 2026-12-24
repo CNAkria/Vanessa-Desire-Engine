@@ -874,7 +874,7 @@ await test('8. Unified Void Core Dock: 3 modular tabs (choices/colorizer/databas
     assert.match(header.innerHTML, /sw-vc-brain-box/, 'v4.3.0 must wrap rotating brain inside non-rotating horizontal .sw-vc-brain-box');
     assert.match(header.innerHTML, /sw-vc-brain-glyph sw-vc-brain-chroma/, 'v4.3.0 must render chromatic aberration brain glyph');
     assert.match(header.innerHTML, /梵妮莎的欲望引擎/, 'v1.2.0 dock title must display 梵妮莎的欲望引擎');
-    assert.match(header.innerHTML, /v1\.3/, 'v1.3.0 Idle subtitle must display subtle v1.3');
+    assert.match(header.innerHTML, /v1\.4/, 'v1.4.0 Idle subtitle must display subtle v1.4');
     assert.doesNotMatch(header.innerHTML, /\(VOID_CORE\)/, 'v1.2.0 Idle subtitle must NOT display legacy (VOID_CORE)');
     assert.match(header.innerHTML, /🧠/);
     assert.match(header.innerHTML, /data-vc-tab="choices"/);
@@ -1167,8 +1167,9 @@ await test('12. Custom Companion Rule auto IDE/Override wrapping + Configurable 
     userState.bubbleAutoDismissSeconds = 8;
 });
 
-await test('13. Thought Fold (v4.3.0 default ON): click open/close + 100% lossless unwrapColoredSpans + extension prompt sync', () => {
-    assert.equal(userState.enableThoughtFold, true, 'v4.3.0 enableThoughtFold must default to true');
+await test('13. Thought Fold (v1.4.0 default OFF): click open/close + 100% lossless unwrapColoredSpans + extension prompt sync', () => {
+    assert.equal(userState.enableThoughtFold, false, 'v1.4.0 enableThoughtFold must default to false (zero stealth @D2 injection)');
+    userState.enableThoughtFold = true;
 
     // Extension prompt injection strictly gated on enableThoughtFold === true
     const promptCalls = [];
@@ -1565,7 +1566,7 @@ await test('17. v4.3.0 Dual Void Core Busy Effects (B2-A / B2-B) + previewBusyEf
     assert.equal(DEFAULT_GLOBAL_STATE.enableDynamicPool, true);
     assert.equal(DEFAULT_GLOBAL_STATE.dynamicPoolCount, 6);
     assert.equal(DEFAULT_GLOBAL_STATE.dynamicPoolTriggerChance, 40);
-    assert.equal(DEFAULT_GLOBAL_STATE.enableThoughtFold, true);
+    assert.equal(DEFAULT_GLOBAL_STATE.enableThoughtFold, false);
     assert.equal(DEFAULT_GLOBAL_STATE.optionCardStyle, 'style_2');
     assert.equal(DEFAULT_GLOBAL_STATE.voidCoreBusyEffect, 'b2_bar_reflect');
     assert.equal(DEFAULT_GLOBAL_STATE.fastChannelMaxTokens, 63999);

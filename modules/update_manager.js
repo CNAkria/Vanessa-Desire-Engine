@@ -1,7 +1,6 @@
-// modules/update_manager.js — Online version check against GitHub CNAkria/Vanessa-Desire-Engine
+// modules/update_manager.js — Lightweight local version metadata helper (in-panel online update checker removed in v1.4.0; use SillyTavern/Luker native extension updater)
 
-import { EXTENSION_VERSION, EXT_BASE_URL, resolveAssetUrl } from './config.js';
-import { getSTContext } from './storage.js';
+import { EXTENSION_VERSION, EXT_BASE_URL } from './config.js';
 
 export function getInstalledFolderName() {
     try {
@@ -17,108 +16,21 @@ export function getInstalledFolderName() {
 
 export const UpdateManager = {
     localVersion: EXTENSION_VERSION,
-    remoteUrl: 'https://raw.githubusercontent.com/CNAkria/Vanessa-Desire-Engine/main/manifest.json',
     hasUpdate: false,
     remoteVersion: null,
-    initialized: false,
+    initialized: true,
 
     async init() {
-        if (this.initialized) return;
-        try {
-            const manifestUrl = resolveAssetUrl('manifest.json');
-            if (typeof fetch === 'function' && (manifestUrl.startsWith('http://') || manifestUrl.startsWith('https://') || manifestUrl.startsWith('/'))) {
-                const resp = await fetch(`${manifestUrl}?t=${Date.now()}`);
-                if (resp.ok) {
-                    const data = await resp.json();
-                    if (data?.version) this.localVersion = data.version;
-                }
-            }
-        } catch {
-            // Keep default EXTENSION_VERSION
-        }
+        this.localVersion = EXTENSION_VERSION;
         this.initialized = true;
     },
 
-    isNewer(remote, local) {
-        if (!remote || !local) return false;
-        const rParts = String(remote).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
-        const lParts = String(local).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
-        const len = Math.max(rParts.length, lParts.length);
-        for (let i = 0; i < len; i++) {
-            const r = rParts[i] || 0;
-            const l = lParts[i] || 0;
-            if (r > l) return true;
-            if (r < l) return false;
-        }
-        return false;
-    },
-
-    async checkUpdate(silent = true) {
-        if (!this.initialized) await this.init();
-        try {
-            const resp = await fetch(`${this.remoteUrl}?t=${Date.now()}`);
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            const remoteManifest = await resp.json();
-            this.remoteVersion = remoteManifest?.version || null;
-            this.hasUpdate = this.isNewer(this.remoteVersion, this.localVersion);
-
-            if (this.hasUpdate) {
-                this.showUpdateBadge();
-                if (!silent && typeof globalThis.toastr !== 'undefined') {
-                    globalThis.toastr.info(`梵妮莎的欲望引擎发现新版本 v${this.remoteVersion}（当前 v${this.localVersion}）`);
-                }
-            } else if (!silent && typeof globalThis.toastr !== 'undefined') {
-                globalThis.toastr.success(`梵妮莎的欲望引擎已是最新版本 v${this.localVersion}`);
-            }
-            return { ok: true, hasUpdate: this.hasUpdate, localVersion: this.localVersion, remoteVersion: this.remoteVersion };
-        } catch (err) {
-            if (!silent && typeof globalThis.toastr !== 'undefined') {
-                globalThis.toastr.warning(`检查更新失败：${err.message}`);
-            }
-            return { ok: false, error: err.message, localVersion: this.localVersion };
-        }
-    },
-
-    async updateAndReload() {
-        const ctx = getSTContext();
-        const execCmd = ctx?.executeSlashCommands || (typeof window !== 'undefined' ? window.executeSlashCommands : null);
-        if (typeof execCmd !== 'function') {
-            if (typeof globalThis.toastr !== 'undefined') {
-                globalThis.toastr.info('请在酒馆扩展管理界面点击梵妮莎的欲望引擎的更新按钮，然后刷新页面。');
-            }
-            return;
-        }
-
-        try {
-            const folderName = getInstalledFolderName();
-            const res = await execCmd(`/extensions-update ${folderName}`);
-            if (res && res.isError) {
-                await execCmd(`/extension-update ${folderName}`);
-            }
-            if (typeof globalThis.toastr !== 'undefined') {
-                globalThis.toastr.info('已触发扩展同步，2 秒后刷新页面生效。');
-            }
-            setTimeout(() => {
-                if (typeof window !== 'undefined') window.location.reload();
-            }, 2000);
-        } catch (err) {
-            if (typeof globalThis.toastr !== 'undefined') {
-                globalThis.toastr.error(`更新失败：${err.message}`);
-            }
-        }
+    async checkUpdate() {
+        // Disabled in v1.4.0: rely on SillyTavern / Luker native extension manager (zero network failure popups)
+        return { ok: true, disabled: true, hasUpdate: false, localVersion: this.localVersion, remoteVersion: null };
     },
 
     showUpdateBadge() {
-        if (typeof document === 'undefined') return;
-        const header = document.querySelector('#sigea-world-settings .inline-drawer-header b');
-        if (!header || header.querySelector('.sw-update-badge')) return;
-        const badge = document.createElement('span');
-        badge.className = 'sw-update-badge';
-        badge.textContent = `v${this.remoteVersion} 可更新`;
-        badge.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.updateAndReload();
-        });
-        header.appendChild(badge);
+        // No-op in v1.4.0
     },
 };

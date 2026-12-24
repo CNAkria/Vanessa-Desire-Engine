@@ -337,9 +337,29 @@ function renderControlSection(de, sectionId) {
         const customPresets = allPresets.filter(p => !p.builtin);
         const activePreset = allPresets.find(p => p.id === de.activeDesirePresetId) || allPresets[0];
         const masterOn = de.engineMasterEnabled !== false;
+        const aiProactiveOn = DesireEngine.isAiProactiveEnabled();
+        const engineMode = de.worldbookEngineMode === 'native_worldbook' ? 'native_worldbook' : 'local_fast';
+        const drawMode = de.localDrawMode === 'v9_stable_1' ? 'v9_stable_1' : '4c_inspire_3';
+        const maxEnt = Number(de.localMaxTurnEntries) || 14;
+        const scanDepth = Number(de.localScanDepth) || 2;
+        const fastStats = DesireEngine.getFastIndexStats?.() || { ready: false, totalEntries: 15677 };
+        const scanRep = DesireEngine.getLocalScanReport?.() || null;
         const wiHealth = inspectHostWorldInfoEngine();
         const maleOn = DesireEngine.isUidEnabled(9404);
         const femaleOn = DesireEngine.isUidEnabled(9405);
+
+        const hitReportHtml = scanRep ? `
+            <div class="vde-hit-report-box" style="margin-top:8px; padding:8px; border-radius:8px; background:rgba(15,23,42,0.55); border:1px solid rgba(56,189,248,0.22); font-size:11px; line-height:1.5;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                    <strong style="color:#7dd3fc;">📋 本轮命中明细（${esc(String(scanRep.elapsedMs))}ms · 共 ${scanRep.constantCount + scanRep.selectedCount} 条 · ${scanRep.totalChars} 字）</strong>
+                    <span class="vde-badge-sm">${scanRep.drawMode === '4c_inspire_3' ? '4C 三选灵感' : 'V9 纯稳态'}</span>
+                </div>
+                ${scanRep.anchorSummary ? `<div style="opacity:0.8; margin-bottom:4px;">落位：${esc(scanRep.anchorSummary)}</div>` : ''}
+                ${scanRep.constantItems?.length ? `<div style="margin-bottom:3px;"><span style="color:#fbbf24;">常驻底盘：</span>${scanRep.constantItems.map(c => `#${c.uid} ${esc(c.comment)}`).join('、')}</div>` : ''}
+                ${scanRep.mutexPicks?.length ? `<div style="margin-bottom:3px;"><span style="color:#f472b6;">互斥池（每池 1 条）：</span>${scanRep.mutexPicks.map(p => `[${esc(p.groupLabel)}] #${p.uid} ${esc(p.comment)}`).join('；')}</div>` : ''}
+                ${scanRep.inspirePicks?.length ? `<div><span style="color:#34d399;">灵感玩法池（候选自选）：</span>${scanRep.inspirePicks.map(g => `[${esc(g.groupLabel)} · 抽${g.picked.length}/${g.poolSize}] ${g.picked.map(x => `#${x.uid} ${esc(x.comment)}`).join(' / ')}`).join('；')}</div>` : ''}
+            </div>
+        ` : `<div class="vde-hint-line" style="margin-top:6px;">发送任意一条消息后，此处实时显示本轮毫秒级扫描耗时、各池抽中词条与昆仑缝合位落点</div>`;
 
         return `
             <div class="vde-sec-card vde-preset-hero-card">
@@ -352,7 +372,7 @@ function renderControlSection(de, sectionId) {
                 </div>
                 <div class="vde-inline-form">
                     <select class="vde-input-sm vde-desire-preset-sel" style="flex:1; min-width:0;">
-                        <option value="v9_default"${de.activeDesirePresetId === 'v9_default' ? ' selected' : ''}>🌟 V9 默认预设（56 项基准）</option>
+                        <option value="v9_default"${de.activeDesirePresetId === 'v9_default' ? ' selected' : ''}>🌟 V9 默认预设（55 项纯净基准）</option>
                         ${customPresets.map(p => `<option value="${esc(p.id)}"${de.activeDesirePresetId === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}
                     </select>
                     <button type="button" class="vde-btn-xs" data-vde-act="load-selected-desire-preset">切换</button>
@@ -365,15 +385,57 @@ function renderControlSection(de, sectionId) {
                 <div class="vde-uid-row${masterOn ? ' is-on' : ''}">
                     <div class="vde-uid-main">
                         <div class="vde-uid-title">对当前聊天启用欲望引擎</div>
-                        <div class="vde-uid-desc">关闭后立即停止全部欲望提示词注入并解除内置世界书挂载</div>
+                        <div class="vde-uid-desc">关闭后立即停止全部欲望提示词与词库注入</div>
                     </div>
                     <div class="vde-uid-ops">
                         <button type="button" class="vde-switch${masterOn ? ' is-on' : ''}" data-vde-act="toggle-master" aria-pressed="${masterOn ? 'true' : 'false'}" aria-label="对当前聊天启用欲望引擎"></button>
                     </div>
                 </div>
+                <div class="vde-uid-row${aiProactiveOn ? ' is-on' : ''}">
+                    <div class="vde-uid-main">
+                        <div class="vde-uid-title">🔥 AI 主动推进（打破日常矜持主动发车）</div>
+                        <div class="vde-uid-desc">默认关闭（完全交给主预设的防发情与触发阈值）；开启后在昆仑缝合位精准放行角色主动撩拨推进（UID #9397）</div>
+                    </div>
+                    <div class="vde-uid-ops">
+                        <button type="button" class="vde-switch${aiProactiveOn ? ' is-on' : ''}" data-vde-act="toggle-ai-proactive" aria-pressed="${aiProactiveOn ? 'true' : 'false'}" aria-label="AI 主动推进"></button>
+                    </div>
+                </div>
             </div>
 
-            ${wiHealth.needsCalibration ? `
+            <div class="vde-sec-card">
+                <div class="vde-sec-head">
+                    <span>⚡ 词库驱动引擎与分层抽签（0 API）</span>
+                    <span class="vde-badge-sm is-cyan">${engineMode === 'local_fast' ? (fastStats.ready ? '极速索引就绪' : '索引加载中') : '原生世界书'}</span>
+                </div>
+                <div class="vde-seg-group">
+                    <button type="button" class="vde-seg-btn${engineMode === 'local_fast' ? ' is-on' : ''}" data-vde-act="set-wb-engine-mode" data-val="local_fast">⚡ 插件极速自扫 (默认)</button>
+                    <button type="button" class="vde-seg-btn${engineMode === 'native_worldbook' ? ' is-on' : ''}" data-vde-act="set-wb-engine-mode" data-val="native_worldbook">📚 酒馆原生世界书</button>
+                </div>
+                <div class="vde-hint-line">${engineMode === 'local_fast'
+                    ? '自动卸下 70MB 原生大书告别手机卡顿；内存毫秒级自扫 15,677 条并自动正向兼容角色卡世界书，精准插在聊天 @D2 与昆仑缝合锚点前'
+                    : '兼容模式：由酒馆原生世界书引擎全量扫描 70MB 内置大书（支持在酒馆原生世界书列表查看）'}</div>
+
+                ${engineMode === 'local_fast' ? `
+                    <div class="vde-sub-lbl" style="margin-top:8px;">分层抽签发散档位</div>
+                    <div class="vde-seg-group">
+                        <button type="button" class="vde-seg-btn${drawMode === '4c_inspire_3' ? ' is-on' : ''}" data-vde-act="set-local-draw-mode" data-val="4c_inspire_3">🎯 4C 灵感三选（互斥1 · 玩法抽3择优）</button>
+                        <button type="button" class="vde-seg-btn${drawMode === 'v9_stable_1' ? ' is-on' : ''}" data-vde-act="set-local-draw-mode" data-val="v9_stable_1">🛡️ V9 纯稳态（全池每池 1 条）</button>
+                    </div>
+                    <div class="vde-inline-form" style="margin-top:6px; flex-wrap:wrap; gap:6px; align-items:center;">
+                        <span style="font-size:11px; opacity:0.85;">单轮条数上限：</span>
+                        ${[8, 10, 12, 14, 18].map(n => `<button type="button" class="vde-mini-chip${maxEnt === n ? ' is-on' : ''}" data-vde-act="set-local-max-entries" data-val="${n}">${n} 条</button>`).join('')}
+                        <span style="font-size:11px; opacity:0.85; margin-left:6px;">扫楼深度：</span>
+                        ${[1, 2, 3, 4].map(d => `<button type="button" class="vde-mini-chip${scanDepth === d ? ' is-on' : ''}" data-vde-act="set-local-scan-depth" data-val="${d}">${d} 楼</button>`).join('')}
+                    </div>
+                    ${hitReportHtml}
+                ` : ''}
+
+                <div class="vde-inline-form" style="margin-top:8px;">
+                    <button type="button" class="vde-btn-xs" data-vde-act="export-clean-wb" style="flex:1;">📤 导出净化版标准酒馆世界书 (.json)</button>
+                </div>
+            </div>
+
+            ${wiHealth.needsCalibration && engineMode === 'native_worldbook' ? `
                 <div class="vde-sec-card vde-wi-warn-card">
                     <div class="vde-sec-head">
                         <span>宿主世界书递归体检提醒</span>
@@ -2813,6 +2875,61 @@ export const DesireWorkspace = {
                 const on = DesireEngine.togglePostCumLock();
                 this.showLocalToast(root, on ? '射后防跳时段收场锁已开启' : '射后防跳时段收场锁已关闭', showToast);
                 rerenderBoth();
+                return;
+            }
+            if (act === 'toggle-ai-proactive') {
+                const on = DesireEngine.toggleAiProactive(!DesireEngine.isAiProactiveEnabled());
+                this.showLocalToast(root, on ? 'AI 主动推进已开启（缝合位精准放行）' : 'AI 主动推进已关闭（回归主预设防发情基线）', showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'set-wb-engine-mode') {
+                const mode = btn.dataset.val === 'native_worldbook' ? 'native_worldbook' : 'local_fast';
+                this.showLocalToast(root, mode === 'local_fast' ? '正在切换至插件极速自扫引擎并卸下原生大书…' : '正在切换至酒馆原生世界书模式…', showToast);
+                await DesireEngine.setWorldbookEngineMode(mode);
+                this.showLocalToast(root, mode === 'local_fast' ? '已切至极速自扫引擎（0 API · 毫秒级）' : '已切至酒馆原生世界书模式', showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'set-local-draw-mode') {
+                const m = DesireEngine.setLocalDrawMode(btn.dataset.val);
+                this.showLocalToast(root, m === '4c_inspire_3' ? '已切至 4C 灵感三选（互斥池 1 条 · 玩法池 3 选 1–2）' : '已切至 V9 纯稳态（全池每池严格 1 条）', showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'set-local-max-entries') {
+                const n = DesireEngine.setLocalMaxTurnEntries(Number(btn.dataset.val));
+                this.showLocalToast(root, `单轮总条数上限已设为 ${n} 条`, showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'set-local-scan-depth') {
+                const d = DesireEngine.setLocalScanDepth(Number(btn.dataset.val));
+                this.showLocalToast(root, `极速自扫深度已设为最近 ${d} 楼`, showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'export-clean-wb') {
+                this.showLocalToast(root, '正在打包净化版标准酒馆世界书…', showToast);
+                const obj = await DesireEngine.exportCleanedWorldbook();
+                if (!obj) {
+                    this.showLocalToast(root, '导出失败：内置词库尚未就绪', showToast);
+                    return;
+                }
+                try {
+                    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.0.json';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 4000);
+                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.0.json', showToast);
+                } catch (err) {
+                    this.showLocalToast(root, `浏览器导出受限：${err?.message || '未知错误'}`, showToast);
+                }
                 return;
             }
             if (act === 'toggle-paradox-sim') {

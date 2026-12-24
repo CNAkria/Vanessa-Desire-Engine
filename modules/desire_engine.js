@@ -32,6 +32,7 @@ import { X15_DARKWEB_ITEMS, SESE_GACHA_ITEMS_630 } from './desire_data/x15_and_g
 import {
     ensureBuiltinWorldbookProvisioned,
     syncBuiltinWorldbookGlobalActivation,
+    unmountBuiltinGlobalWorldbookOnly,
     detectAndBindDesireWorldbook,
     batchSetUidsEnabled,
     pullEnabledStatesFromWorldbook,
@@ -42,6 +43,15 @@ import {
     inspectHostWorldInfoEngine,
     calibrateHostWorldInfoEngine,
 } from './desire_worldbook_bridge.js';
+import {
+    ensureFastIndexLoaded,
+    ensureContentStoreLoaded,
+    isFastIndexReady,
+    isContentStoreReady,
+    getLastLocalScanReport,
+    getFastIndexSummaryStats,
+    exportCleanedWorldbookObject,
+} from './desire_local_scanner.js';
 import {
     GOOGLE_SAFETY_FULL,
     GOOGLE_SAFETY_CORE4,
@@ -823,6 +833,12 @@ export function createDefaultDesireEngineState() {
         // Layer 1 Desire Engine Presets
         activeDesirePresetId: 'v9_default',
         savedDesirePresets: [],
+        // v1.4.0 Ultra-Fast Local Self-Scan Worldbook Engine & Stratified Sampling (0-API, <10ms)
+        worldbookEngineMode: 'local_fast',  // 'local_fast' (default 0-lag) | 'native_worldbook'
+        localDrawMode: '4c_inspire_3',      // '4c_inspire_3' (mutex=1, inspire=3-pick) | 'v9_stable_1' (all=1)
+        localMaxTurnEntries: 14,            // 6..24 hard cap per turn
+        localScanDepth: 2,                  // 1..6 recent chat turns to scan
+        localEntryOverrides: {},            // uid -> { comment?, content?, key? } (0ms local edits)
         // Scope, Anchor, Option Pack Sync & Smart Linked Gates
         targetScope: 'all',          // 'all' | 'focused'
         focusedCharacter: '',
@@ -983,6 +999,17 @@ export function normalizeDesireEngineState(raw) {
     };
 
     if (!DESIRE_API_MODE_META[merged.apiMode]) merged.apiMode = 'none';
+    if (!['local_fast', 'native_worldbook'].includes(merged.worldbookEngineMode)) {
+        merged.worldbookEngineMode = 'local_fast';
+    }
+    if (!['4c_inspire_3', 'v9_stable_1'].includes(merged.localDrawMode)) {
+        merged.localDrawMode = '4c_inspire_3';
+    }
+    merged.localMaxTurnEntries = Math.max(4, Math.min(24, parseInt(merged.localMaxTurnEntries, 10) || 14));
+    merged.localScanDepth = Math.max(1, Math.min(8, parseInt(merged.localScanDepth, 10) || 2));
+    if (!merged.localEntryOverrides || typeof merged.localEntryOverrides !== 'object') {
+        merged.localEntryOverrides = {};
+    }
     merged.stageGate = '';
     merged.postCumLock = Boolean(merged.postCumLock);
     if (!['common_sense_override', 'lucid_anomaly_cage'].includes(merged.paradoxSim.mode)) {
@@ -1300,16 +1327,26 @@ export const DesireEngine = {
     async init() {
         const run = (async () => {
             const de = getDesireState();
-            const prov = await ensureBuiltinWorldbookProvisioned({ force: false }).catch(() => ({ ok: false, offlineBuiltin: true }));
-            if (prov?.offlineBuiltin) {
-                await detectAndBindDesireWorldbook({ forceRefresh: false }).catch(() => {});
+            const isLocalFast = de.worldbookEngineMode !== 'native_worldbook';
+
+            if (isLocalFast) {
+                // v1.4.0 Ultra-Fast Local Engine: load 1.2MB deduplicated index + lazy content map (0 disk writes, <10ms scan)
+                await ensureFastIndexLoaded().catch(() => null);
+                ensureContentStoreLoaded().catch(() => null);
+                // Cleanly uncheck the 70MB native built-in worldbook from Luker/ST global selection so ST never lags scanning it
+                await unmountBuiltinGlobalWorldbookOnly().catch(() => {});
+            } else {
+                const prov = await ensureBuiltinWorldbookProvisioned({ force: false }).catch(() => ({ ok: false, offlineBuiltin: true }));
+                if (prov?.offlineBuiltin) {
+                    await detectAndBindDesireWorldbook({ forceRefresh: false }).catch(() => {});
+                }
+                const st = getDesireWorldbookStatus();
+                if (st.linked) {
+                    await syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled !== false).catch(() => {});
+                    await pullEnabledStatesFromWorldbook(st.bookName).catch(() => {});
+                }
             }
-            const st = getDesireWorldbookStatus();
-            if (st.linked) {
-                await syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled !== false).catch(() => {});
-                await pullEnabledStatesFromWorldbook(st.bookName).catch(() => {});
-            }
-            // Auto-calibrate host World Info recursive scan when engine is enabled so L1/L2 -> L3 routing never silently fails
+            // Auto-calibrate host World Info recursive scan when engine is enabled so L1/L2 -> L3 routing (and Sigea books) never silently fails
             if (de.engineMasterEnabled !== false) {
                 try {
                     const wiDiag = inspectHostWorldInfoEngine();
@@ -1342,10 +1379,104 @@ export const DesireEngine = {
         return run;
     },
 
+    async setWorldbookEngineMode(mode) {
+        const de = getDesireState();
+        const next = mode === 'native_worldbook' ? 'native_worldbook' : 'local_fast';
+        de.worldbookEngineMode = next;
+        saveState();
+        if (next === 'local_fast') {
+            await ensureFastIndexLoaded().catch(() => null);
+            await ensureContentStoreLoaded().catch(() => null);
+            await unmountBuiltinGlobalWorldbookOnly().catch(() => {});
+        } else {
+            await ensureBuiltinWorldbookProvisioned({ force: false }).catch(() => {});
+            const st = getDesireWorldbookStatus();
+            if (st.linked) {
+                await syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled !== false).catch(() => {});
+            }
+        }
+        syncPromptsSafely();
+        this.emitChange('engine_mode');
+        return next;
+    },
+
+    setLocalDrawMode(mode) {
+        const de = getDesireState();
+        de.localDrawMode = mode === 'v9_stable_1' ? 'v9_stable_1' : '4c_inspire_3';
+        // Adjust sensible default entry cap when switching draw modes
+        if (de.localDrawMode === 'v9_stable_1' && de.localMaxTurnEntries === 14) {
+            de.localMaxTurnEntries = 10;
+        } else if (de.localDrawMode === '4c_inspire_3' && de.localMaxTurnEntries === 10) {
+            de.localMaxTurnEntries = 14;
+        }
+        saveState();
+        this.emitChange('draw_mode');
+        return de.localDrawMode;
+    },
+
+    setLocalMaxTurnEntries(n) {
+        const de = getDesireState();
+        de.localMaxTurnEntries = Math.max(4, Math.min(24, parseInt(n, 10) || 14));
+        saveState();
+        this.emitChange('max_turn_entries');
+        return de.localMaxTurnEntries;
+    },
+
+    setLocalScanDepth(n) {
+        const de = getDesireState();
+        de.localScanDepth = Math.max(1, Math.min(8, parseInt(n, 10) || 2));
+        saveState();
+        this.emitChange('scan_depth');
+        return de.localScanDepth;
+    },
+
+    isAiProactiveEnabled() {
+        const de = getDesireState();
+        return Boolean(de.uidStates?.['9397']);
+    },
+
+    toggleAiProactive(enabled, { immediateSync = false } = {}) {
+        const de = getDesireState();
+        const want = Boolean(enabled);
+        de.uidStates['9397'] = want;
+        const patch = { '9397': want };
+        if (want && de.uidStates['9407']) {
+            // Avoid direct contradiction with AI Reserved lock (9407)
+            de.uidStates['9407'] = false;
+            patch['9407'] = false;
+        }
+        markUserUidMutation();
+        saveState();
+        batchSetUidsEnabled(patch, { immediate: immediateSync });
+        syncPromptsSafely();
+        this.emitChange('ai_proactive');
+        return want;
+    },
+
+    getLocalScanReport() {
+        return getLastLocalScanReport();
+    },
+
+    getFastIndexStats() {
+        return getFastIndexSummaryStats();
+    },
+
+    async exportCleanedWorldbook() {
+        const de = getDesireState();
+        return exportCleanedWorldbookObject({
+            uidStates: de.uidStates || {},
+            localOverrides: de.localEntryOverrides || {},
+        });
+    },
+
     setEngineMasterEnabled(enabled) {
         const de = getDesireState();
         de.engineMasterEnabled = Boolean(enabled);
-        syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled);
+        if (de.worldbookEngineMode === 'native_worldbook') {
+            syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled);
+        } else if (de.engineMasterEnabled) {
+            unmountBuiltinGlobalWorldbookOnly().catch(() => {});
+        }
         if (de.engineMasterEnabled) {
             try {
                 const wiDiag = inspectHostWorldInfoEngine();

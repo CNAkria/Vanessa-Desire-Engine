@@ -261,28 +261,35 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         'modules/option_dock.js',
         'modules/events.js',
         'modules/desire_worldbook_bridge.js',
+        'modules/desire_local_scanner.js',
         'modules/desire_engine.js',
         'modules/desire_prompt_composer.js',
         'modules/desire_workspace_ui.js',
         'modules/desire_drawer_ui.js',
         'modules/desire_master_modal.js',
         'tests/v1_2_0_universal_and_presets.test.mjs',
+        'tests/v1_4_0_local_fast_engine_and_kunlun_stitch.test.mjs',
     ];
-    const ageTerms = ['成年', '18+', '十八周岁'];
+    const metaDisclaimerPhrases = ['全员成年', '满18周岁', '满十八周岁', '仅限成年角色', '成年铁律', '18+基准', '全员锚定满18周岁'];
     const slangTerms = ['魔龙', '白水', '隐龙', '性典', '凝嘤嘤', 'Discord'];
     const classicalTerms = ['锁骨香肩', '香肩', '酥胸', '玉足', '娇躯', '云雨', '床笫'];
+
+    // 正负双样本自检：正常现代汉语表达（含“成年”）必须放行，第四面墙免责套话短语必须拦截
+    const hasMetaDisclaimer = (s) => metaDisclaimerPhrases.some((p) => s.includes(p));
+    assert.equal(hasMetaDisclaimer('身材丰满的成年女性与成年角色制服扮演'), false, 'Normal Chinese usage of 成年 must be allowed');
+    assert.equal(hasMetaDisclaimer('（全员锚定满18周岁成年角色适用）'), true, 'Fourth-wall meta disclaimer phrase must be caught');
 
     for (const rel of targetFiles) {
         const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
         assert.equal(text.includes('\uFF01'), false, `${rel} contains full-width exclamation mark`);
         const textExclRe = /[\u4e00-\u9fff]!/;
         assert.equal(textExclRe.test(text), false, `${rel} contains exclamation after Chinese text`);
-        for (const term of [...ageTerms, ...slangTerms, ...classicalTerms]) {
+        for (const term of [...metaDisclaimerPhrases, ...slangTerms, ...classicalTerms]) {
             assert.equal(text.includes(term), false, `${rel} contains forbidden term: ${term}`);
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.3.0');
+    assert.equal(manifest.version, '1.4.0');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
@@ -478,11 +485,11 @@ await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独�
         assert.equal(wbHtml.includes('rescan-wb'), false, 'Built-in 词库 tab must remove rescan-wb button');
         assert.ok(wbHtml.includes('内置主世界书') && wbHtml.includes('15,677'), 'Built-in 词库 tab must display integrated 15,677 status card');
 
-        // V9 baseline reset restores exact 56 enabled UIDs
+        // V9 baseline reset restores exact 55 clean enabled UIDs (UID 9400 removed in v1.4.0)
         const resetRes = engineMod.DesireEngine.resetToV9Baseline({ immediateSync: true });
         await resetRes.syncPromise;
         const enabledNow = Object.entries(de.uidStates).filter(([, v]) => Boolean(v)).map(([k]) => Number(k));
-        assert.equal(enabledNow.length, 56, 'V9 baseline reset must leave exact 56 UIDs enabled');
+        assert.equal(enabledNow.length, 55, 'V9 baseline reset must leave exact 55 clean UIDs enabled');
         assert.ok(editCalls.length >= 5);
     } finally {
         globalThis.fetch = prevFetch;
