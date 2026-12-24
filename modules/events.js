@@ -137,13 +137,15 @@ export const EventManager = {
             scheduleFloorRender(messageId, 120);
         });
 
-        // 1b. MESSAGE_SWIPED: 0ms immediate swipe cache render + auto-trigger FastChannel on latest AI floor when uncached
+        // 1b. MESSAGE_SWIPED: 0ms immediate swipe cache render + VDE swipe snapshot rollback + auto-trigger FastChannel on latest AI floor when uncached
         bindSTEvent(eventTypes.MESSAGE_SWIPED || 'message_swiped', (messageId) => {
             const parsedId = typeof messageId === 'object' && messageId !== null
                 ? (messageId.messageId ?? messageId.mesId ?? messageId.id)
                 : messageId;
             const numId = parsedId !== undefined && parsedId !== null ? Number(parsedId) : NaN;
             if (Number.isFinite(numId)) {
+                const swNow = getCurrentFloorSwipeId(numId);
+                DesireEngine.restoreFloorSwipeState(numId, swNow);
                 ProseColorizer.renderFloor(numId);
                 OptionDock.mountOrUpdate();
 
@@ -171,11 +173,31 @@ export const EventManager = {
             scheduleFloorRender(messageId, 70);
         });
 
-        // 2. Chat changed -> clear stale caches, reload chat-scoped theater state, self-heal Luker topbar/wand & re-mount floors
+        // 1c. MESSAGE_DELETED: roll back floor dossier & stat counters to pre-floor baseline
+        bindSTEvent(eventTypes.MESSAGE_DELETED || 'message_deleted', (messageId) => {
+            const parsedId = typeof messageId === 'object' && messageId !== null
+                ? (messageId.messageId ?? messageId.mesId ?? messageId.id)
+                : messageId;
+            const numId = parsedId !== undefined && parsedId !== null ? Number(parsedId) : NaN;
+            if (Number.isFinite(numId)) {
+                DesireEngine.handleFloorDeleted(numId);
+            }
+            scheduleFloorRender(null, 90);
+        });
+
+        // 1d. WORLD_INFO_ACTIVATED: ensure Flirt 6.4.3 direct content is present if host missed secondary recursion
+        if (eventTypes.WORLD_INFO_ACTIVATED) {
+            bindSTEvent(eventTypes.WORLD_INFO_ACTIVATED, (entries) => {
+                DesireEngine.onWorldInfoActivated?.(entries);
+            });
+        }
+
+        // 2. Chat changed -> clear stale caches, switch per-chat isolated desire dossier, self-heal Luker topbar/wand & re-mount floors
         bindSTEvent(eventTypes.CHAT_CHANGED, () => {
             this.isGenerating = false;
             clearWorldbookCache();
             clearDesireWorldbookCache();
+            DesireEngine.onChatChanged();
             syncBuiltinWorldbookGlobalActivation(getDesireState().engineMasterEnabled !== false).catch?.(() => {});
             assistantManager.clearAutoEvaluatedSwipes();
             FastChannel.clearCompletedFloors();

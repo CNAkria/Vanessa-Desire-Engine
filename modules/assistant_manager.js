@@ -308,7 +308,26 @@ export const assistantManager = {
         const cfg = apiConfigOverride ? { ...this.getApiConfig(), ...apiConfigOverride } : this.getApiConfig();
         const apiKey = String(cfg.apiKey || '').trim();
         if (!apiKey) {
-            throw new Error('请先在「设置」页填写独立的 API Key');
+            if (userState.useTavernMainConnection === true) {
+                const ctx = getSTContext();
+                const messages = payloadMeta?.body?.messages || [];
+                const sysText = messages.find(m => m.role === 'system')?.content
+                    || payloadMeta?.body?.systemInstruction?.parts?.[0]?.text
+                    || '';
+                const userParts = messages.filter(m => m.role === 'user').map(m => m.content).join('\n\n')
+                    || (payloadMeta?.body?.contents || []).filter(c => c.role === 'user').map(c => c.parts?.[0]?.text || '').join('\n\n');
+                const mergedPrompt = sysText ? `${sysText}\n\n${userParts}` : userParts;
+                if (typeof ctx?.generateQuietPrompt === 'function') {
+                    const out = await ctx.generateQuietPrompt(mergedPrompt, false, false);
+                    const cleaned = extractAndStripModelOutput('openai', { choices: [{ message: { content: String(out || '') } }] });
+                    if (cleaned) return cleaned;
+                } else if (typeof ctx?.generateRaw === 'function') {
+                    const out = await ctx.generateRaw({ prompt: userParts, systemPrompt: sysText });
+                    const cleaned = extractAndStripModelOutput('openai', { choices: [{ message: { content: String(out || '') } }] });
+                    if (cleaned) return cleaned;
+                }
+            }
+            throw new Error('请先在「设置」页填写独立的 API Key，或启用复用酒馆主连接');
         }
 
         const effType = payloadMeta.apiType === 'openai' ? 'openai' : (cfg.apiType === 'native' ? 'native' : 'openai');
@@ -577,8 +596,10 @@ export const assistantManager = {
         } = {}
     ) {
         const apiCfg = this.getApiConfig();
-        if (!String(apiCfg?.apiKey || '').trim() || !String(apiCfg?.baseUrl || '').trim()) {
-            if (!isAuto) this.notify('请先在设置中填写插件 API Key 与接口地址。', 'warning');
+        const hasStandalone = Boolean(String(apiCfg?.apiKey || '').trim() && String(apiCfg?.baseUrl || '').trim());
+        const canUseMainConn = userState.useTavernMainConnection === true && (typeof getSTContext()?.generateQuietPrompt === 'function' || typeof getSTContext()?.generateRaw === 'function');
+        if (!hasStandalone && !canUseMainConn) {
+            if (!isAuto) this.notify('请先在设置中填写插件 API Key 与接口地址，或启用复用酒馆主连接。', 'warning');
             return null;
         }
         await loadSigeaSeed();

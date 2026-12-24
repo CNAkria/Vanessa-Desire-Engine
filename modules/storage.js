@@ -18,6 +18,7 @@ import {
 
 const fallbackStore = {};
 let desireStateNormalizer = null;
+let desirePresetApplier = null;
 
 export function registerDesireStateNormalizer(fn) {
     if (typeof fn === 'function') {
@@ -27,6 +28,61 @@ export function registerDesireStateNormalizer(fn) {
         }
     }
 }
+
+export function registerDesirePresetApplier(fn) {
+    if (typeof fn === 'function') {
+        desirePresetApplier = fn;
+    }
+}
+
+export const BUILTIN_PLUGIN_PROFILES = Object.freeze([
+    {
+        id: 'universal_default',
+        name: '🌐 通用标准默认预设',
+        builtin: true,
+        desc: '适配全平台 SillyTavern（桌面网页、手机浏览器、云酒馆与 Luker）：默认梵妮莎伴生、标准纯净副 API 协议、自动容器嗅探与 V9 欲望默认基准，不混入西吉亚 423 角色词库。',
+        desirePresetId: 'v9_default',
+        desireApiMode: 'fast_channel',
+        patch: Object.freeze({
+            enableSigeaBuiltinPack: false,
+            activePersona: 'vanessa',
+            builtinPersonaId: 'vanessa',
+            personaSource: 'builtin',
+            containerCompatMode: 'auto',
+            purifierPresetId: 'generic_clean',
+            kunlunPipeline: true,
+            keepInlineSubtext: true,
+            kunlunJailbreakEnabled: false,
+            subApiProtocol: 'standard',
+            reasoningEffort: 'none',
+            fastChannelReasoningEffort: 'none',
+        }),
+    },
+    {
+        id: 'operator_sigea_kunlun',
+        name: '👑 Sigea × 昆仑全套适配预设',
+        builtin: true,
+        desc: '完整挂载 423 名西吉亚角色与阵营调色板、昆仑四轮校准握手与 <content><hidden> 双层容器兼容锁、快通道与正文着色全量参数（完整保留已填写的 API 配置）。',
+        desirePresetId: null,
+        desireApiMode: 'fast_channel',
+        patch: Object.freeze({
+            enableSigeaBuiltinPack: true,
+            containerCompatMode: 'kunlun_content_hidden',
+            kunlunJailbreakEnabled: true,
+            subApiProtocol: 'kunlun_handshake',
+            purifierPresetId: 'sigea_kunlun_default',
+            kunlunPipeline: true,
+            keepInlineSubtext: true,
+            showVoidCoreDock: true,
+            enableProseColorizer: true,
+            colorizerMode: 'api_with_prepass',
+            enableActionChoices: true,
+            optionCardStyle: 'style_2',
+            enableThoughtFold: true,
+            fastChannelReasoningEffort: 'low',
+        }),
+    },
+]);
 
 export function getSTContext() {
     try {
@@ -73,7 +129,9 @@ export function getExtensionSettings() {
         const legacySrc = ctx.extensionSettings[LEGACY_SIGEA_SETTINGS_KEY];
         if (legacySrc && typeof legacySrc === 'object') {
             try {
-                ctx.extensionSettings[SETTINGS_KEY] = JSON.parse(JSON.stringify(legacySrc));
+                const cloned = JSON.parse(JSON.stringify(legacySrc));
+                cloned._migratedFromLegacySigea = true;
+                ctx.extensionSettings[SETTINGS_KEY] = cloned;
             } catch {
                 ctx.extensionSettings[SETTINGS_KEY] = {};
             }
@@ -395,6 +453,21 @@ export function validateState() {
             g.colorizerPrefs.overrides = {};
         }
     }
+    // v1.2.0 Universal Cross-Platform & Dual-Layer Plugin Profile fields
+    g.activePluginProfile = typeof g.activePluginProfile === 'string' && g.activePluginProfile.trim()
+        ? g.activePluginProfile.trim()
+        : 'universal_default';
+    g.profileBootstrapped = Boolean(g.profileBootstrapped);
+    g.enableSigeaBuiltinPack = g.enableSigeaBuiltinPack !== false;
+    if (!['auto', 'kunlun_content_hidden'].includes(g.containerCompatMode)) {
+        g.containerCompatMode = 'auto';
+    }
+    if (!['standard', 'kunlun_handshake'].includes(g.subApiProtocol)) {
+        g.subApiProtocol = g.kunlunJailbreakEnabled === false ? 'standard' : 'kunlun_handshake';
+    }
+    g.useTavernMainConnection = Boolean(g.useTavernMainConnection);
+    if (!Array.isArray(g.savedPluginProfiles)) g.savedPluginProfiles = [];
+
     if (typeof desireStateNormalizer === 'function') {
         g.desireEngine = desireStateNormalizer(g.desireEngine);
     } else if (!g.desireEngine || typeof g.desireEngine !== 'object') {
@@ -598,4 +671,236 @@ export function recordRecentPersona(personaId) {
     const next = [personaId, ...list.filter(id => id !== personaId)].slice(0, 12);
     userState.recentPersonaIds = next;
     saveState();
+}
+
+// ==================== v1.2.0 Full Plugin Profiles (Layer 2 Preset System) ====================
+
+const PROFILE_EXCLUDE_KEYS = new Set([
+    'apiConfig',
+    'fastChannelApiConfig',
+    'apiPresets',
+    'savedPluginProfiles',
+    'profileBootstrapped',
+    'activePluginProfile',
+    'fatePoints',
+    'gachaInventory',
+    'importedPersonas',
+    'customPersonas',
+    'desireEngine',
+    'chatHistory',
+    'userName',
+    '_legacyApiMigrated',
+]);
+
+export function getAllPluginProfiles() {
+    const customs = Array.isArray(userState.savedPluginProfiles) ? userState.savedPluginProfiles : [];
+    return [...BUILTIN_PLUGIN_PROFILES, ...customs];
+}
+
+export function applyPluginProfile(profileId, { preserveApiSecrets = true, applyDesireReset = true } = {}) {
+    const all = getAllPluginProfiles();
+    const target = all.find(p => p && p.id === profileId);
+    if (!target) {
+        return { ok: false, error: `未找到全体预设 ${profileId}` };
+    }
+
+    const savedApiConfig = preserveApiSecrets ? cloneDeep(userState.apiConfig || DEFAULT_API_CONFIG) : null;
+    const savedFcApiConfig = preserveApiSecrets ? cloneDeep(userState.fastChannelApiConfig || DEFAULT_FAST_CHANNEL_API_CONFIG) : null;
+    const savedApiPresets = preserveApiSecrets ? cloneDeep(userState.apiPresets || []) : null;
+    const savedDedApi = (preserveApiSecrets && userState.desireEngine?.dedicatedApi)
+        ? cloneDeep(userState.desireEngine.dedicatedApi)
+        : null;
+
+    const patch = target.patch && typeof target.patch === 'object' ? target.patch : {};
+    const targetPersona = patch.activePersona || null;
+
+    for (const [k, v] of Object.entries(patch)) {
+        if (preserveApiSecrets && (k === 'apiConfig' || k === 'fastChannelApiConfig' || k === 'apiPresets')) continue;
+        if (k === 'activePersona') continue;
+        userState[k] = typeof v === 'object' && v !== null ? cloneDeep(v) : v;
+    }
+
+    // Reset favorites initialization flag when toggling Sigea pack so defaults adapt cleanly if user hasn't customized
+    if (patch.enableSigeaBuiltinPack === false && Array.isArray(userState.favoritePersonaIds)) {
+        userState.favoritePersonaIds = userState.favoritePersonaIds.filter(id => !String(id).startsWith('sigea_'));
+    }
+
+    userState.activePluginProfile = target.id;
+    userState.profileBootstrapped = true;
+
+    if (preserveApiSecrets) {
+        if (savedApiConfig) userState.apiConfig = savedApiConfig;
+        if (savedFcApiConfig) userState.fastChannelApiConfig = savedFcApiConfig;
+        if (savedApiPresets) userState.apiPresets = savedApiPresets;
+    }
+
+    saveState();
+
+    if (targetPersona && targetPersona !== userState.activePersona) {
+        switchPersonaState(targetPersona);
+    } else {
+        validateState();
+    }
+
+    if (userState.desireEngine && typeof userState.desireEngine === 'object') {
+        if (target.desirePresetId && applyDesireReset && typeof desirePresetApplier === 'function') {
+            desirePresetApplier(target.desirePresetId);
+        } else if (target.desireSnapshot && typeof desirePresetApplier === 'function') {
+            desirePresetApplier(target.desireSnapshot);
+        }
+        if (target.desireApiMode) {
+            userState.desireEngine.apiMode = target.desireApiMode;
+        }
+        if (savedDedApi) {
+            userState.desireEngine.dedicatedApi = savedDedApi;
+        }
+    }
+
+    saveState();
+    return { ok: true, profileId: target.id, name: target.name };
+}
+
+/**
+ * One-time startup profile bootstrap:
+ * - Migrated legacy sigea_world users or existing Sigea/Kunlun saves keep their exact settings untouched (operator_sigea_kunlun).
+ * - Brand-new installations on standard SillyTavern / Luker default cleanly to universal_default.
+ */
+export function bootstrapInitialPluginProfile() {
+    const settings = getExtensionSettings();
+    if (userState.profileBootstrapped === true) {
+        return { bootstrapped: false, profileId: userState.activePluginProfile };
+    }
+    const isLegacyMigrated = Boolean(settings._migratedFromLegacySigea);
+    const hasExistingSigeaSignals = Boolean(
+        isLegacyMigrated ||
+        String(userState.activePersona || '').startsWith('sigea_') ||
+        String(userState.apiConfig?.apiKey || '').trim() ||
+        (Array.isArray(userState.apiPresets) && userState.apiPresets.length > 0)
+    );
+    if (hasExistingSigeaSignals) {
+        userState.activePluginProfile = 'operator_sigea_kunlun';
+        userState.profileBootstrapped = true;
+        saveState();
+        return { bootstrapped: true, profileId: 'operator_sigea_kunlun', preservedLegacy: true };
+    }
+    applyPluginProfile('universal_default', { preserveApiSecrets: true, applyDesireReset: true });
+    return { bootstrapped: true, profileId: 'universal_default', preservedLegacy: false };
+}
+
+export function saveCustomPluginProfile(rawName) {
+    const name = String(rawName || '').replace(/[\uFF01\u0021]/g, '').trim();
+    if (!name) return { ok: false, error: '请输入全体预设名称' };
+
+    const patch = {};
+    for (const key of GLOBAL_KEYS) {
+        if (PROFILE_EXCLUDE_KEYS.has(key)) continue;
+        if (userState[key] !== undefined) {
+            patch[key] = typeof userState[key] === 'object' && userState[key] !== null
+                ? cloneDeep(userState[key])
+                : userState[key];
+        }
+    }
+    const de = userState.desireEngine || {};
+    const desireSnapshot = {
+        uidStates: cloneDeep(de.uidStates || {}),
+        enabledSystems: cloneDeep(de.enabledSystems || {}),
+        paradoxSim: cloneDeep(de.paradoxSim || {}),
+        contrastAxes: cloneDeep(de.contrastAxes || {}),
+        flirt643State: cloneDeep(de.flirt643State || {}),
+        corruptionState: cloneDeep(de.corruptionState || {}),
+        persistentItems: cloneDeep(de.persistentItems || []),
+        targetScope: de.targetScope || 'all',
+        promptAnchorMode: de.promptAnchorMode || 'chat_tail',
+    };
+
+    const id = `custom_profile_${Date.now().toString(36)}`;
+    const record = {
+        id,
+        name,
+        builtin: false,
+        desc: `保存于 ${new Date().toLocaleDateString()}`,
+        desireApiMode: de.apiMode || 'fast_channel',
+        patch,
+        desireSnapshot,
+        savedAt: Date.now(),
+    };
+    const list = Array.isArray(userState.savedPluginProfiles) ? [...userState.savedPluginProfiles] : [];
+    const existingIdx = list.findIndex(p => p && p.name === name);
+    if (existingIdx >= 0) {
+        record.id = list[existingIdx].id;
+        list[existingIdx] = record;
+    } else {
+        list.push(record);
+    }
+    userState.savedPluginProfiles = list.slice(-24);
+    userState.activePluginProfile = record.id;
+    saveState();
+    return { ok: true, profile: record };
+}
+
+export function deleteCustomPluginProfile(profileId) {
+    if (!profileId || BUILTIN_PLUGIN_PROFILES.some(p => p.id === profileId)) {
+        return { ok: false, error: '内置全体预设不可删除' };
+    }
+    const list = Array.isArray(userState.savedPluginProfiles) ? userState.savedPluginProfiles : [];
+    const next = list.filter(p => p && p.id !== profileId);
+    if (next.length === list.length) return { ok: false, error: '未找到指定预设' };
+    userState.savedPluginProfiles = next;
+    if (userState.activePluginProfile === profileId) {
+        userState.activePluginProfile = 'universal_default';
+    }
+    saveState();
+    return { ok: true };
+}
+
+export function exportPluginProfileJson(profileId = '') {
+    const id = profileId || userState.activePluginProfile || 'universal_default';
+    const found = getAllPluginProfiles().find(p => p && p.id === id);
+    if (found) {
+        return JSON.stringify({
+            schema: 'vanessa_desire_plugin_profile_v1',
+            name: found.name,
+            desc: found.desc || '',
+            desireApiMode: found.desireApiMode || userState.desireEngine?.apiMode || 'fast_channel',
+            patch: found.patch || {},
+            desireSnapshot: found.desireSnapshot || null,
+        }, null, 2);
+    }
+    const tmp = saveCustomPluginProfile('导出快照');
+    return JSON.stringify(tmp.profile || {}, null, 2);
+}
+
+export function importPluginProfileJson(jsonStr, { applyImmediately = true } = {}) {
+    try {
+        const parsed = JSON.parse(String(jsonStr || '').trim());
+        if (!parsed || typeof parsed !== 'object' || !parsed.patch || typeof parsed.patch !== 'object') {
+            return { ok: false, error: '预设 JSON 格式无效，缺少 patch 字段' };
+        }
+        const safePatch = {};
+        for (const [k, v] of Object.entries(parsed.patch)) {
+            if (!GLOBAL_KEYS.has(k) || PROFILE_EXCLUDE_KEYS.has(k)) continue;
+            safePatch[k] = v;
+        }
+        const name = String(parsed.name || `导入预设 ${new Date().toLocaleDateString()}`).replace(/[\uFF01\u0021]/g, '').trim();
+        const record = {
+            id: `imported_profile_${Date.now().toString(36)}`,
+            name,
+            builtin: false,
+            desc: String(parsed.desc || '由 JSON 导入的全体预设').replace(/[\uFF01\u0021]/g, '').trim(),
+            desireApiMode: parsed.desireApiMode || 'fast_channel',
+            patch: safePatch,
+            desireSnapshot: parsed.desireSnapshot && typeof parsed.desireSnapshot === 'object' ? parsed.desireSnapshot : null,
+            savedAt: Date.now(),
+        };
+        const list = Array.isArray(userState.savedPluginProfiles) ? [...userState.savedPluginProfiles] : [];
+        list.push(record);
+        userState.savedPluginProfiles = list.slice(-24);
+        saveState();
+        if (applyImmediately) {
+            applyPluginProfile(record.id, { preserveApiSecrets: true, applyDesireReset: false });
+        }
+        return { ok: true, profile: record };
+    } catch (err) {
+        return { ok: false, error: `解析预设 JSON 失败：${err?.message || '格式错误'}` };
+    }
 }

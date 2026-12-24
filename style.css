@@ -333,7 +333,9 @@ div.lilith-chat-ui:hover {
 
 #lilith-avatar-cn { 
     order: -1; position: relative; z-index: 50; 
-    width: var(--l-avatar-size); height: var(--l-avatar-size); 
+    width: clamp(38px, var(--l-avatar-size, 48px), 72px); height: clamp(38px, var(--l-avatar-size, 48px), 72px); 
+    min-width: 38px !important; min-height: 38px !important;
+    max-width: 72px !important; max-height: 72px !important;
     background-size: cover; background-position: center;
     border-radius: 50%; 
     border: 2px solid var(--l-main); 
@@ -343,7 +345,7 @@ div.lilith-chat-ui:hover {
     touch-action: none;
     animation: pulse-glow 5s infinite ease-in-out;
     display: flex; align-items: center; justify-content: center;
-    overflow: visible; 
+    overflow: hidden; 
 }
 
 /* 增加透明桥接层，防止鼠标在头像和面板间跨越时的死区闪烁 */
@@ -1868,24 +1870,34 @@ div.lilith-chat-ui:hover {
     -webkit-touch-callout: none;
 }
 #lilith-panel-cn .lilith-tab.vde-primary-tab {
-    flex: 1.45 1 0;
+    flex: 1.12 1 0;
     padding: 6px 4px;
-    color: #fda4af;
-    background: rgba(225, 29, 98, 0.1);
-    border: 1px solid rgba(225, 29, 98, 0.24);
-    font-weight: 600;
+    color: #f48fb1;
+    background: transparent;
+    border: 1px solid transparent;
+    font-weight: 700;
 }
-#lilith-panel-cn .lilith-tab.vde-primary-tab:hover {
-    color: #fff1f2;
-    background: rgba(225, 29, 98, 0.18);
+#lilith-panel-cn .lilith-tab.vde-primary-tab:not(.active) {
+    background: transparent;
+    border: 1px solid transparent;
+    color: #f48fb1;
+}
+#lilith-panel-cn .lilith-tab.vde-primary-tab:not(.active):hover {
+    color: #fff1f6;
+    background: rgba(217, 70, 120, 0.12);
 }
 #lilith-panel-cn .lilith-tab.vde-primary-tab.active {
     color: #ffffff;
-    background: rgba(225, 29, 98, 0.26);
-    border-color: rgba(225, 29, 98, 0.58);
-    text-shadow: 0 0 8px rgba(225, 29, 98, 0.45);
+    background: rgba(217, 70, 120, 0.28);
+    border-color: rgba(236, 110, 154, 0.62);
+    text-shadow: 0 0 8px rgba(217, 70, 120, 0.4);
 }
-#page-desire.lilith-page {
+#lilith-panel-cn .scan-line-bg {
+    display: none !important;
+}
+#page-desire.lilith-page,
+#page-achievements.lilith-page,
+#page-worldbook.lilith-page {
     padding: 0;
     display: none;
     flex-direction: column;
@@ -1894,7 +1906,9 @@ div.lilith-chat-ui:hover {
     min-width: 0;
     position: relative;
 }
-#page-desire.lilith-page.active {
+#page-desire.lilith-page.active,
+#page-achievements.lilith-page.active,
+#page-worldbook.lilith-page.active {
     display: flex !important;
 }
 #lilith-panel-cn.lilith-panel-centered .lilith-resize-handle { display: none; }
@@ -4839,9 +4853,9 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 /* ==================== Unified Void Core Bottom Dock v4.3.0 (1:1 Original Dual-Row + B2-A/B2-B Authentic Horizontal Reflect) ==================== */
 .sw-void-core-dock.lilith-embedded-dash {
     position: relative;
-    --vc-accent: var(--l-main, #ff0055);
-    --vc-accent-glow: rgba(255, 0, 85, 0.28);
-    padding: 9px 11px !important;
+    --vc-accent: var(--l-main, #d94678);
+    --vc-accent-glow: rgba(217, 70, 120, 0.28);
+    padding: 7px 10px !important;
     margin-bottom: 0 !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -4851,18 +4865,22 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.3s ease;
 }
 
-/* 100% Zero-Blur Deep Burgundy Lilith Surface (120fps scroll on Luker) */
+/* 100% Zero-Blur Deep Burgundy Surface (120fps scroll on Luker) */
 .sw-void-core-dock.lilith-embedded-dash.dash-style-modern {
-    --vc-accent: var(--l-main, #ff0055);
-    --vc-accent-glow: rgba(255, 0, 85, 0.28);
-    background: linear-gradient(180deg, rgba(34, 7, 19, 0.88), rgba(22, 6, 14, 0.94)) !important;
+    --vc-accent: var(--l-main, #d94678);
+    --vc-accent-glow: rgba(217, 70, 120, 0.28);
+    background: linear-gradient(180deg, rgba(28, 12, 22, 0.92), rgba(18, 12, 18, 0.96)) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    border: 1px solid var(--l-main, #ff0055) !important;
-    border-left: 4px solid var(--l-main, #ff0055) !important;
-    border-radius: 9px !important;
-    box-shadow: 0 6px 20px rgba(255, 0, 85, 0.14) !important;
-    padding: 9px 11px !important;
+    border: 1px solid rgba(236, 110, 154, 0.42) !important;
+    border-left: 3px solid var(--l-main, #d94678) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 6px 20px rgba(217, 70, 120, 0.14) !important;
+    padding: 7px 10px !important;
+}
+
+.sw-void-core-dock.lilith-embedded-dash.dash-style-modern.is-collapsed {
+    padding: 5px 10px !important;
 }
 
 .sw-void-core-dock.lilith-embedded-dash.dash-style-modern:not(.is-collapsed) {
@@ -5222,16 +5240,22 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     text-align: center;
 }
 
-/* Embedded body directly inside the original Lilith frosted card */
+/* Embedded body directly inside the dock card (zero extra bottom gap) */
 .sw-void-core-dock .sw-vc-body {
-    margin-top: 10px !important;
-    padding: 10px 0 2px 0 !important;
+    margin-top: 7px !important;
+    padding: 7px 0 0 0 !important;
     border: none !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.09) !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     background: transparent !important;
     overflow: visible !important;
+}
+
+.sw-vc-sub-tag.is-idle {
+    opacity: 0.52;
+    font-size: 9.5px;
+    font-weight: 600;
 }
 
 .sw-void-core-dock.is-collapsed .sw-vc-body {
@@ -5531,33 +5555,37 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     color: #ffffff;
 }
 
-/* ==================== Vanessa Desire Engine v1.1.2 Design System (.vde-*) ==================== */
+/* ==================== Vanessa Desire Engine v1.2.0 Design System (.vde-*) ==================== */
 .vde-scope,
 #page-desire,
+#page-achievements,
+#page-worldbook,
 .vde-compact-drawer {
-    --vde-bg-base: rgba(15, 14, 20, 0.94);
-    --vde-bg-surface: rgba(255, 255, 255, 0.04);
+    --vde-bg-base: #131218;
+    --vde-bg-surface: rgba(255, 255, 255, 0.042);
     --vde-bg-elevated: rgba(255, 255, 255, 0.075);
-    --vde-text-primary: rgba(248, 250, 252, 0.95);
-    --vde-text-secondary: rgba(203, 213, 225, 0.76);
-    --vde-text-muted: rgba(148, 163, 184, 0.56);
-    --vde-border-subtle: 1px solid rgba(255, 255, 255, 0.075);
-    --vde-accent: #e11d62;
-    --vde-accent-soft: rgba(225, 29, 98, 0.16);
-    --vde-accent-border: rgba(225, 29, 98, 0.45);
-    --vde-gold: #eab308;
+    --vde-text-primary: #f3eef5;
+    --vde-text-secondary: rgba(235, 228, 240, 0.68);
+    --vde-text-muted: rgba(210, 200, 220, 0.45);
+    --vde-border-subtle: 1px solid rgba(255, 255, 255, 0.07);
+    --vde-accent: #d94678;
+    --vde-accent-soft: rgba(217, 70, 120, 0.14);
+    --vde-accent-border: rgba(236, 110, 154, 0.42);
+    --vde-gold: #d4a359;
     --vde-cyan: #38bdf8;
     --vde-ease: 160ms cubic-bezier(0.2, 0, 0, 1);
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
     font-variant-numeric: tabular-nums;
     color: var(--vde-text-primary);
     font-size: 11.5px;
-    line-height: 1.45;
+    line-height: 1.48;
     box-sizing: border-box;
 }
 
 .vde-scope *,
 #page-desire *,
+#page-achievements *,
+#page-worldbook *,
 .vde-compact-drawer * {
     box-sizing: border-box;
     font-family: inherit;
@@ -5565,6 +5593,7 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 
 .vde-canvas,
 .vde-drawer-scroll,
+.vde-standalone-scroll,
 .vde-left-rail,
 .vde-outfit575-list,
 .vde-play-list,
@@ -5576,6 +5605,7 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 
 .vde-canvas::-webkit-scrollbar,
 .vde-drawer-scroll::-webkit-scrollbar,
+.vde-standalone-scroll::-webkit-scrollbar,
 .vde-left-rail::-webkit-scrollbar,
 .vde-outfit575-list::-webkit-scrollbar,
 .vde-play-list::-webkit-scrollbar,
@@ -5587,6 +5617,7 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 
 .vde-canvas::-webkit-scrollbar-thumb,
 .vde-drawer-scroll::-webkit-scrollbar-thumb,
+.vde-standalone-scroll::-webkit-scrollbar-thumb,
 .vde-left-rail::-webkit-scrollbar-thumb,
 .vde-outfit575-list::-webkit-scrollbar-thumb,
 .vde-play-list::-webkit-scrollbar-thumb,
@@ -5603,34 +5634,36 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     }
 }
 
-#page-desire.vde-scope {
-    background: rgba(14, 13, 19, 0.98);
+#page-desire.vde-scope,
+#page-achievements.vde-scope,
+#page-worldbook.vde-scope {
+    background: var(--vde-bg-base);
     backdrop-filter: blur(12px);
 }
 
-/* Bottom Void Core Isomorphic Drawer: single inner scroll container */
+/* Bottom Dock Isomorphic Drawer: outer wrapper NEVER traps inner scroll height */
 .vde-compact-drawer {
     display: flex;
     flex-direction: column;
-    max-height: min(350px, 45dvh);
-    overflow: hidden;
     min-height: 0;
     min-width: 0;
     position: relative;
     background: var(--vde-bg-base);
     border-radius: 10px;
     border: var(--vde-border-subtle);
+    overflow: visible;
 }
 
-/* Secondary Sub-Navigation Bar (shared by panel & dock) */
+/* Secondary Sub-Navigation Bar (7 unified two-char tabs shared by panel & dock) */
 .vde-subnav-bar {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 6px 8px;
+    padding: 6px 7px;
     border-bottom: var(--vde-border-subtle);
-    background: rgba(255, 255, 255, 0.025);
+    background: rgba(255, 255, 255, 0.028);
+    border-radius: 10px 10px 0 0;
     min-width: 0;
 }
 
@@ -5638,8 +5671,8 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     flex: 1;
     min-width: 0;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
     overflow-x: auto;
     scrollbar-width: none;
 }
@@ -5654,8 +5687,8 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     background: transparent;
     color: var(--vde-text-secondary);
     border-radius: 7px;
-    padding: 6px 2px;
-    font-size: 11px;
+    padding: 6px 1px;
+    font-size: 10.5px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -5663,6 +5696,13 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     user-select: none;
     -webkit-touch-callout: none;
     transition: background-color var(--vde-ease), color var(--vde-ease), border-color var(--vde-ease);
+}
+
+.vde-dock-quick-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
 }
 
 .vde-subtab:hover {
@@ -5783,12 +5823,14 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 }
 
 .vde-drawer-scroll {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 0;
     min-width: 0;
+    max-height: min(400px, 48dvh);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 10px;
+    touch-action: pan-y;
+    padding: 10px 10px 14px 10px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -8131,4 +8173,475 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     font-size: 11.5px;
     font-weight: 700;
     color: var(--vde-text-primary);
+}
+
+
+/* ==================== Vanessa Desire Engine v1.2.0 Layout, Presets, Simulation, Darkweb & Responsive ==================== */
+
+/* Primary 6-Tab Uniform Spacing (Desktop & Narrow Phone) */
+#lilith-panel-cn .lilith-tabs {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 4px 6px;
+}
+#lilith-panel-cn .lilith-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 7px 2px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    text-align: center;
+    white-space: nowrap;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* Companion Sub-Navigation Bar (inside Companion page) */
+.sw-companion-subbar {
+    flex-shrink: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.sw-comp-subtab {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: rgba(235, 228, 240, 0.68);
+    border-radius: 7px;
+    padding: 5px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-touch-callout: none;
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+.sw-comp-subtab:hover {
+    color: #f3eef5;
+    background: rgba(255, 255, 255, 0.05);
+}
+.sw-comp-subtab.active {
+    color: #ffffff;
+    background: rgba(217, 70, 120, 0.16);
+    border-color: rgba(236, 110, 154, 0.42);
+}
+
+/* Settings Top Global Plugin Profile Center */
+.sw-profile-center-card {
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.042);
+    border: 1px solid rgba(236, 110, 154, 0.28);
+    padding: 12px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.sw-profile-builtin-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+}
+.sw-profile-pick-btn {
+    appearance: none;
+    width: 100%;
+    text-align: left;
+    border-radius: 8px;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.035);
+    color: #f3eef5;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 160ms ease, border-color 160ms ease;
+}
+.sw-profile-pick-btn:hover {
+    background: rgba(255, 255, 255, 0.065);
+    border-color: rgba(236, 110, 154, 0.36);
+}
+.sw-profile-pick-btn.is-active {
+    background: rgba(217, 70, 120, 0.16);
+    border-color: rgba(236, 110, 154, 0.56);
+}
+.sw-profile-pick-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #f3eef5;
+}
+.sw-profile-pick-desc {
+    font-size: 10.5px;
+    color: rgba(235, 228, 240, 0.68);
+    line-height: 1.42;
+    white-space: normal;
+    overflow: visible;
+    word-break: break-word;
+}
+
+/* Standalone Primary Pages (#page-achievements, #page-worldbook) Single Scroller */
+.vde-standalone-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    padding: 10px 12px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* Top Desire Preset Hero Card & Host WorldInfo Recursion Notice */
+.vde-preset-hero-card {
+    background: linear-gradient(155deg, rgba(217, 70, 120, 0.11), rgba(255, 255, 255, 0.038));
+    border-color: rgba(236, 110, 154, 0.28);
+}
+.vde-wi-warn-card {
+    border-radius: 10px;
+    background: rgba(212, 163, 89, 0.12);
+    border: 1px solid rgba(212, 163, 89, 0.42);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* 2-Only Mutex Sexual Orientation Pills (Male / Female) */
+.vde-orient-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.vde-orient-pill {
+    appearance: none;
+    border-radius: 8px;
+    border: var(--vde-border-subtle);
+    background: var(--vde-bg-surface);
+    color: var(--vde-text-secondary);
+    padding: 8px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+    -webkit-touch-callout: none;
+    transition: background-color var(--vde-ease), border-color var(--vde-ease), color var(--vde-ease);
+}
+.vde-orient-pill:hover {
+    background: var(--vde-bg-elevated);
+    color: var(--vde-text-primary);
+}
+.vde-orient-pill.is-on {
+    background: var(--vde-accent-soft);
+    border-color: var(--vde-accent-border);
+    color: #ffffff;
+}
+
+/* Responsive Multi-Column Container */
+.vde-grid-responsive {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+
+/* Evil Woman Grouped Sub-Config Stack */
+.vde-ew-config-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.vde-ew-id-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Simulation Tab: Paradox Control Card + 12 Worldviews Grid */
+.vde-simulation-page,
+.vde-systems-page,
+.vde-darkweb-page {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.vde-paradox-card {
+    background: linear-gradient(155deg, rgba(139, 92, 246, 0.12), rgba(217, 70, 120, 0.08));
+    border-color: rgba(192, 132, 252, 0.34);
+}
+.vde-paradox-modes {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+}
+.vde-mode-pill-card {
+    appearance: none;
+    width: 100%;
+    text-align: left;
+    border-radius: 8px;
+    border: var(--vde-border-subtle);
+    background: rgba(255, 255, 255, 0.032);
+    color: var(--vde-text-secondary);
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color var(--vde-ease), border-color var(--vde-ease), color var(--vde-ease);
+}
+.vde-mode-pill-card strong {
+    font-size: 11px;
+    color: var(--vde-text-primary);
+}
+.vde-mode-pill-card span {
+    font-size: 10px;
+    color: var(--vde-text-muted);
+    line-height: 1.38;
+}
+.vde-mode-pill-card.is-on {
+    background: var(--vde-accent-soft);
+    border-color: var(--vde-accent-border);
+}
+.vde-mode-pill-card.is-on strong {
+    color: #ffffff;
+}
+.vde-mode-pill-card.is-on span {
+    color: rgba(255, 232, 240, 0.86);
+}
+
+.vde-worldview-12-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+.vde-wv-chip {
+    appearance: none;
+    border-radius: 7px;
+    border: var(--vde-border-subtle);
+    background: rgba(255, 255, 255, 0.032);
+    color: var(--vde-text-secondary);
+    padding: 7px 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+    -webkit-touch-callout: none;
+    transition: background-color var(--vde-ease), border-color var(--vde-ease), color var(--vde-ease);
+}
+.vde-wv-chip.is-on {
+    background: var(--vde-accent-soft);
+    border-color: var(--vde-accent-border);
+    color: #ffffff;
+}
+
+/* Status Tab: Character Dossier Bar, Anatomy Selector & Anti-Spoiler Frosted Cover */
+.vde-dossier-bar-card {
+    background: rgba(255, 255, 255, 0.045);
+}
+.vde-anatomy-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.vde-spoiler-box {
+    border-radius: 8px;
+    border: 1px solid rgba(212, 163, 89, 0.3);
+    background: rgba(12, 11, 16, 0.6);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.vde-spoiler-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    color: var(--vde-gold);
+    font-weight: 700;
+}
+.vde-spoiler-mask {
+    position: relative;
+    border-radius: 6px;
+    padding: 6px 8px;
+    background: rgba(255, 255, 255, 0.03);
+    overflow: hidden;
+    transition: filter var(--vde-ease);
+}
+.vde-spoiler-mask:not(.is-revealed) .vde-spoiler-content {
+    filter: blur(7px);
+    user-select: none;
+    pointer-events: none;
+    opacity: 0.45;
+}
+.vde-spoiler-content {
+    font-size: 10.5px;
+    color: var(--vde-text-secondary);
+    line-height: 1.45;
+    transition: filter 180ms ease, opacity 180ms ease;
+}
+
+/* Standalone Achievements Per-Chat Stats Grid */
+.vde-chat-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+.vde-chat-stat-cell {
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.035);
+    border: var(--vde-border-subtle);
+    padding: 7px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    text-align: center;
+}
+.vde-chat-stat-cell span {
+    font-size: 9.5px;
+    color: var(--vde-text-muted);
+}
+.vde-chat-stat-cell b,
+.vde-chat-stat-cell strong {
+    font-size: 13px;
+    color: var(--vde-text-primary);
+    font-weight: 700;
+}
+
+/* Darkweb Persistent Active Slots, Backpack & Custom Forge */
+.vde-persistent-list,
+.vde-bag-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.vde-persistent-row,
+.vde-bag-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.036);
+    border: var(--vde-border-subtle);
+}
+.vde-persistent-row {
+    border-color: rgba(236, 110, 154, 0.34);
+    background: rgba(217, 70, 120, 0.08);
+}
+.vde-forge-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* Quick Tab 3-Segment Header Bar */
+.vde-quick-seg-bar.is-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* 12-Hotzone Right Column Helpers */
+.vde-hz-right {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.vde-hz-chip-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+}
+
+/* Builtin Worldbook Card & Editor View */
+.vde-builtin-card {
+    background: rgba(255, 255, 255, 0.045);
+}
+.vde-wb-editor-view {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* ==================== Dual-Platform Responsive Geometry (Desktop >= 768px & Mobile <= 767px) ==================== */
+@media (min-width: 768px) {
+    #lilith-panel-cn.lilith-panel-centered {
+        width: min(680px, 88vw) !important;
+        max-width: 720px !important;
+        height: min(700px, 82dvh) !important;
+        max-height: calc(100dvh - 48px) !important;
+        border-radius: 16px !important;
+    }
+    .vde-left-rail {
+        width: 84px;
+        padding: 10px 6px;
+    }
+    .vde-left-btn {
+        font-size: 11px;
+        padding: 9px 6px;
+    }
+    .vde-drawer-scroll {
+        max-height: min(500px, 56dvh);
+    }
+    .vde-grid-responsive {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .sw-profile-builtin-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .vde-paradox-modes {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .vde-worldview-12-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .vde-chat-stat-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 767px) {
+    #lilith-panel-cn.lilith-panel-centered {
+        width: calc(100vw - 16px) !important;
+        max-width: calc(100vw - 16px) !important;
+        height: min(620px, 82dvh) !important;
+        max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 28px) !important;
+        border-radius: 16px !important;
+    }
+    #lilith-panel-cn .lilith-tab {
+        font-size: 11px;
+        padding: 6px 2px;
+    }
+    #lilith-panel-cn .lilith-tab.vde-primary-tab {
+        flex: 1.08 1 0;
+        padding: 6px 2px;
+    }
+}
+
+@media (max-width: 375px) {
+    .vde-subtab {
+        font-size: 10px;
+        padding: 5px 1px;
+    }
 }

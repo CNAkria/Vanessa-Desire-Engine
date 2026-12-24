@@ -37,7 +37,15 @@ import {
     getEffectiveTheaterContext,
     setPerspectiveFilter,
     recordRecentPersona,
+    BUILTIN_PLUGIN_PROFILES,
+    getAllPluginProfiles,
+    applyPluginProfile,
+    saveCustomPluginProfile,
+    deleteCustomPluginProfile,
+    exportPluginProfileJson,
+    importPluginProfileJson,
 } from './storage.js';
+import { invalidatePaletteCatalogCache } from './palette_registry.js';
 import {
     getActivePersona,
     getPersonaById,
@@ -207,7 +215,7 @@ export const UIManager = {
         drawer.className = 'drawer sigea-world-topbar-drawer';
         drawer.innerHTML = `
             <div class="drawer-toggle">
-                <div id="sigea-world-topbar-btn" class="drawer-icon fa-solid fa-compass fa-fw closedIcon interactable" title="Sigea world" role="button" tabindex="0"></div>
+                <div id="sigea-world-topbar-btn" class="drawer-icon fa-solid fa-compass fa-fw closedIcon interactable" title="梵妮莎的欲望引擎" role="button" tabindex="0"></div>
             </div>`;
         const rightNav = $id('rightNavHolder');
         if (rightNav && rightNav.parentElement === holder) holder.insertBefore(drawer, rightNav);
@@ -224,8 +232,8 @@ export const UIManager = {
         btn.id = 'sigea-world-wand-btn';
         btn.className = 'list-group-item flex-container flexGap5 interactable';
         btn.tabIndex = 0;
-        btn.title = '打开/关闭 Sigea world 面板';
-        btn.innerHTML = '<i class="fa-solid fa-compass"></i><span>Sigea world</span>';
+        btn.title = '打开/关闭梵妮莎的欲望引擎面板';
+        btn.innerHTML = '<i class="fa-solid fa-compass"></i><span>梵妮莎的欲望引擎</span>';
         btn.addEventListener('click', () => this.toggleCenteredPanel());
         menu.appendChild(btn);
     },
@@ -1010,28 +1018,36 @@ export const UIManager = {
 
         panel.innerHTML = `
             <div class="lilith-panel-header">
-                <span class="lilith-title"><span id="sw-panel-brand-name">Sigea world</span> <span style="font-size:10px; color:var(--l-cyan);">v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span><span class="sw-title-sub" id="sw-title-sub">…</span></span>
+                <span class="lilith-title"><span id="sw-panel-brand-name">梵妮莎的欲望引擎</span> <span style="font-size:10px; color:var(--vde-gold, #d4a359);">v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span><span class="sw-title-sub" id="sw-title-sub">…</span></span>
                 <div style="display:flex; align-items:center; gap:8px; padding:4px 2px; flex-shrink:0;">
-                    <span id="lilith-world-toggle" title="虚空核心" style="cursor:pointer; font-size:18px; padding:4px; display:inline-block;">${userState.isInnerWorld ? '🌟' : '👁️'}</span>
+                    <span id="lilith-world-toggle" title="外部数据看板" style="cursor:pointer; font-size:17px; padding:4px; display:inline-block;">${userState.isInnerWorld ? '🌟' : '👁️'}</span>
                     <div id="sw-stat-box" title="点击展开/收起好感与理智手动调节" style="position:relative; text-align:right; line-height:1.1; margin-left:2px; cursor:pointer;">
-                        <div class="stat-row" style="color:#ff0055">好感 <span id="favor-val">${userState.favorability}</span></div>
-                        <div class="stat-row" style="color:#00e5ff">理智 <span id="sanity-val">${userState.sanity}</span></div>
+                        <div class="stat-row" style="color:#ec6e9a">好感 <span id="favor-val">${userState.favorability}</span></div>
+                        <div class="stat-row" style="color:#67e8f9">理智 <span id="sanity-val">${userState.sanity}</span></div>
                     </div>
-                    <span id="lilith-panel-close-btn" title="关闭面板" style="cursor:pointer; font-size:18px; padding:4px 2px 4px 4px; display:inline-block; color:#ff5577; font-weight:bold;">✕</span>
+                    <span id="lilith-panel-close-btn" title="关闭面板" style="cursor:pointer; font-size:17px; padding:4px 2px 4px 4px; display:inline-block; color:#ec6e9a; font-weight:bold;">✕</span>
                 </div>
             </div>
             <div class="scan-line-bg"></div>
             <div class="lilith-tabs" style="${userState.isInnerWorld ? 'display:none;' : ''}">
-                <div class="lilith-tab active" data-target="chat">互动</div>
-                <div class="lilith-tab" data-target="tools">工具</div>
-                <div class="lilith-tab" data-target="entity" style="color:#34d399;">实体</div>
-                <div class="lilith-tab" data-target="memory" style="color:#c084fc;">记忆</div>
-                <div class="lilith-tab" data-target="gacha" style="color:var(--l-gold);">抽卡</div>
-                <div class="lilith-tab vde-primary-tab" data-target="desire">欲望引擎</div>
+                <div class="lilith-tab vde-primary-tab active" data-target="desire">欲望</div>
+                <div class="lilith-tab" data-target="achievements">成就</div>
+                <div class="lilith-tab" data-target="gacha">抽卡</div>
+                <div class="lilith-tab" data-target="worldbook">词库</div>
+                <div class="lilith-tab" data-target="chat">伴生</div>
                 <div class="lilith-tab" data-target="config">设置</div>
             </div>
+            <div id="sw-companion-subbar" class="sw-companion-subbar" style="display:none;">
+                <button type="button" class="sw-comp-subtab is-active" data-comp-page="chat">颅内对话</button>
+                <button type="button" class="sw-comp-subtab" data-comp-page="tools">战术工具</button>
+                <button type="button" class="sw-comp-subtab" data-comp-page="entity">实体管理</button>
+                <button type="button" class="sw-comp-subtab" data-comp-page="memory">记忆归档</button>
+            </div>
             <div class="lilith-content-area" style="${userState.isInnerWorld ? 'display:none;' : ''}">
-                <div id="page-chat" class="lilith-page active">
+                <div id="page-desire" class="lilith-page vde-scope active"></div>
+                <div id="page-achievements" class="lilith-page vde-scope"></div>
+                <div id="page-worldbook" class="lilith-page vde-scope"></div>
+                <div id="page-chat" class="lilith-page">
                     <div id="sw-fav-dock" class="sw-fav-dock"></div>
                     <div id="sw-seat-bar" class="sw-seat-bar"></div>
                     <div id="sw-theater-bar" class="sw-theater-bar ${userState.theaterExpanded ? 'expanded' : ''}">
@@ -1231,7 +1247,6 @@ export const UIManager = {
                     </div>
                     <div id="vde-gacha-ext-wrap" style="display:none;"></div>
                 </div>
-                <div id="page-desire" class="lilith-page vde-scope"></div>
                 <div id="page-config" class="lilith-page">
                     <div class="cfg-group" id="sw-persona-source-host"></div>
                     <div id="sw-config-static"></div>
@@ -1263,6 +1278,8 @@ export const UIManager = {
         this.renderSeatBar();
         this.syncTheaterBar();
         this.renderCortexSnapshot();
+        const desirePage = $id('page-desire');
+        if (desirePage) DesireWorkspace.mountPanel(desirePage);
         this.updatePos();
     },
 
@@ -1285,7 +1302,75 @@ export const UIManager = {
         const fcEffort = userState.fastChannelReasoningEffort || 'low';
         const optCardStyle = userState.optionCardStyle || 'style_2';
         const vcBusyEffect = VOID_CORE_BUSY_EFFECT_META[userState.voidCoreBusyEffect] ? userState.voidCoreBusyEffect : 'b2_bar_reflect';
+        const allProfiles = getAllPluginProfiles();
+        const activeProfId = userState.activePluginProfile || 'universal_default';
+        const activeProfObj = allProfiles.find(p => p.id === activeProfId) || BUILTIN_PLUGIN_PROFILES[0];
+        const customProfiles = allProfiles.filter(p => !p.builtin);
         return `
+            <div class="cfg-group sw-profile-center-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
+                    <label style="color:#ec6e9a; font-weight:bold; margin:0;">🌐 全局全体预设中心（双层预设 · 第 2 层）</label>
+                    <span id="cfg-active-profile-badge" style="font-size:10px; padding:2px 7px; border-radius:99px; background:rgba(217,70,120,0.16); color:#f9a8d4; border:1px solid rgba(236,110,154,0.36);">${esc(activeProfObj?.name || activeProfId)}</span>
+                </div>
+                <div style="font-size:10.5px; color:rgba(235,228,240,0.68); margin-bottom:8px; line-height:1.45;">
+                    一键切换全平台通用标准或 Sigea × 昆仑全套适配，切换时默认完整保留已填写的 API 地址、密钥与模型。
+                </div>
+                <div class="sw-profile-builtin-grid">
+                    ${BUILTIN_PLUGIN_PROFILES.map(bp => `
+                        <button type="button" class="sw-profile-pick-btn${activeProfId === bp.id ? ' is-active' : ''}" data-sw-profile="${esc(bp.id)}" title="${esc(bp.desc)}">
+                            <div class="sw-profile-pick-title">${esc(bp.name)}</div>
+                            <div class="sw-profile-pick-desc">${esc(bp.desc)}</div>
+                        </button>
+                    `).join('')}
+                </div>
+                <div class="sw-row" style="margin-top:8px;">
+                    <select id="cfg-plugin-profile-select" style="flex:1; min-width:0;">
+                        <option value="">-- 选择自定义全体预设 (${customProfiles.length}) --</option>
+                        ${customProfiles.map(cp => `<option value="${esc(cp.id)}" ${activeProfId === cp.id ? 'selected' : ''}>${esc(cp.name)}</option>`).join('')}
+                    </select>
+                    <button type="button" id="cfg-plugin-profile-apply" class="tool-btn" style="width:auto; padding:0 8px; font-size:10.5px;">应用</button>
+                    <button type="button" id="cfg-plugin-profile-del" class="tool-btn" style="width:auto; padding:0 8px; font-size:10.5px; color:#fda4af;">删</button>
+                </div>
+                <div class="sw-row" style="margin-top:5px;">
+                    <input type="text" id="cfg-plugin-profile-name" placeholder="将当前全体配置存为新预设…" style="flex:1; min-width:0;">
+                    <button type="button" id="cfg-plugin-profile-save" class="tool-btn" style="width:auto; padding:0 10px; font-size:10.5px; border-color:rgba(212,163,89,0.5); color:#f3d28c;">保存预设</button>
+                </div>
+                <div class="sw-row" style="margin-top:5px;">
+                    <button type="button" id="cfg-plugin-profile-export" class="tool-btn" style="flex:1; font-size:10.5px;">📤 导出预设 JSON</button>
+                    <button type="button" id="cfg-plugin-profile-import-toggle" class="tool-btn" style="flex:1; font-size:10.5px;">📥 导入预设 JSON</button>
+                </div>
+                <div id="cfg-plugin-profile-import-box" style="display:none; margin-top:6px;">
+                    <textarea id="cfg-plugin-profile-import-text" rows="3" placeholder="粘贴全体预设 JSON 文本…"></textarea>
+                    <button type="button" id="cfg-plugin-profile-import-run" class="tool-btn" style="width:100%; margin-top:4px; border-color:#34d399; color:#6ee7b7; font-size:11px;">确认导入并应用</button>
+                </div>
+                <div style="margin-top:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.07); display:flex; flex-direction:column; gap:5px;">
+                    <label style="display:flex; align-items:center; font-size:11.5px; color:#e2e8f0; margin:0;">
+                        <input type="checkbox" id="cfg-enable-sigea-pack" ${userState.enableSigeaBuiltinPack !== false ? 'checked' : ''} style="width:auto; margin-right:5px;">
+                        启用西吉亚 423 角色与阵营调色板内置包（通用模式下可关闭保持纯净）
+                    </label>
+                    <label style="display:flex; align-items:center; font-size:11.5px; color:#e2e8f0; margin:0;">
+                        <input type="checkbox" id="cfg-use-tavern-main" ${userState.useTavernMainConnection === true ? 'checked' : ''} style="width:auto; margin-right:5px;">
+                        无独立 API Key 时自动复用酒馆主连接（零配置回退）
+                    </label>
+                    <div class="sw-row">
+                        <div style="flex:1;">
+                            <label style="font-size:10.5px; color:#94a3b8;">副 API 协议:</label>
+                            <select id="cfg-sub-api-protocol">
+                                <option value="standard" ${userState.subApiProtocol === 'standard' ? 'selected' : ''}>标准通用 OpenAI/原生协议</option>
+                                <option value="kunlun_handshake" ${userState.subApiProtocol !== 'standard' ? 'selected' : ''}>昆仑四轮校准握手协议</option>
+                            </select>
+                        </div>
+                        <div style="flex:1;">
+                            <label style="font-size:10.5px; color:#94a3b8;">输出容器兼容:</label>
+                            <select id="cfg-container-compat">
+                                <option value="auto" ${userState.containerCompatMode !== 'kunlun_content_hidden' ? 'selected' : ''}>自动动态嗅探（通用推荐）</option>
+                                <option value="kunlun_content_hidden" ${userState.containerCompatMode === 'kunlun_content_hidden' ? 'selected' : ''}>昆仑 &lt;content&gt;&lt;hidden&gt; 锁定</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="cfg-group">
                 <label style="color:#38bdf8; font-weight:bold;">⚡ 场内快通道（着色 & 选项）独立 API 配置</label>
                 <div style="font-size:10px; color:#94a3b8; margin-bottom:6px;">
@@ -1709,8 +1794,8 @@ export const UIManager = {
                     </select>
                 </div>
                 <div style="display:flex; align-items:center; gap:10px;">
-                    <span style="font-size:12px; color:#ccc; white-space:nowrap;">球体大小: <span id="cfg-size-val">${userState.avatarSize}</span>px</span>
-                    <input type="range" id="cfg-avatar-size" min="40" max="300" step="10" value="${userState.avatarSize}" style="flex:1; accent-color:var(--l-main);">
+                    <span style="font-size:12px; color:#ccc; white-space:nowrap;">球体大小: <span id="cfg-size-val">${Math.max(38, Math.min(72, Number(userState.avatarSize) || 48))}</span>px</span>
+                    <input type="range" id="cfg-avatar-size" min="38" max="72" step="2" value="${Math.max(38, Math.min(72, Number(userState.avatarSize) || 48))}" style="flex:1; accent-color:var(--l-main);">
                 </div>
                 <div style="display:flex; align-items:center; gap:10px; margin-top:8px;">
                     <span style="font-size:12px; color:#ccc; white-space:nowrap;">自动锁定 (分):</span>
@@ -1741,8 +1826,8 @@ export const UIManager = {
                 </div>
             </div>
             <div id="cfg-msg" style="font-size:10px; color:#aaa; margin-top:5px;"></div>
-            <div style="font-size:10px; color:#555; margin-top:6px; display:flex; justify-content:space-between; align-items:center;">
-                <span>Sigea world v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span>
+            <div style="font-size:10px; color:#777; margin-top:6px; display:flex; justify-content:space-between; align-items:center;">
+                <span>梵妮莎的欲望引擎 v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span>
                 <button id="cfg-check-update" class="tool-btn" style="font-size:10px; padding:2px 8px;">检查更新</button>
             </div>
         `;
@@ -2081,15 +2166,9 @@ export const UIManager = {
             }
         }
 
-        // Open centered modal & activate 😈 互动 tab
+        // Open centered modal & activate 伴生 -> 颅内对话 tab
         if (userState.isInnerWorld) this.toggleWorld();
-        this.openModal();
-        const p = $id(panelId);
-        if (p) {
-            p.querySelectorAll('.lilith-tab').forEach(t => t.classList.toggle('active', t.dataset.target === 'chat'));
-            p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.toggle('active', pg.id === 'page-chat'));
-            this.syncPanelBrandTitle('chat');
-        }
+        this.openPrimaryTab('chat');
 
         this.renderQuoteBanner();
         setTimeout(() => $id('lilith-chat-input')?.focus(), 80);
@@ -2537,23 +2616,75 @@ export const UIManager = {
     },
 
     // ------------------------------------------------------------------ panel mechanics
+    switchCompanionSubPage(subName = 'chat') {
+        const p = $id(panelId);
+        if (!p) return;
+        const valid = ['chat', 'tools', 'entity', 'memory'].includes(subName) ? subName : 'chat';
+        p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.remove('active'));
+        const target = $id(`page-${valid}`);
+        if (target) { target.classList.add('active'); target.scrollTop = 0; }
+        $id('sw-companion-subbar')?.querySelectorAll('.sw-comp-subtab').forEach(b => {
+            b.classList.toggle('is-active', b.dataset.compPage === valid);
+        });
+        if (valid === 'entity') this.refreshWorldbookDisplay();
+        if (valid === 'memory') this.renderMemoryUI();
+    },
+
+    switchPrimaryTab(rawName = 'desire') {
+        const p = $id(panelId);
+        if (!p) return;
+        const isCompSub = ['chat', 'tools', 'entity', 'memory'].includes(rawName);
+        const tabTarget = isCompSub ? 'chat' : rawName;
+
+        p.querySelectorAll('.lilith-tab').forEach(t => t.classList.toggle('active', t.dataset.target === tabTarget));
+        const compBar = $id('sw-companion-subbar');
+        if (compBar) compBar.style.display = isCompSub ? 'flex' : 'none';
+
+        if (isCompSub) {
+            this.switchCompanionSubPage(rawName);
+        } else {
+            p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.remove('active'));
+            const target = $id(`page-${tabTarget}`);
+            if (target) { target.classList.add('active'); target.scrollTop = 0; }
+            if (tabTarget === 'desire' && target) DesireWorkspace.mountPanel(target);
+            if (tabTarget === 'achievements' && target) DesireWorkspace.mountAchievementsPage(target);
+            if (tabTarget === 'worldbook' && target) DesireWorkspace.mountWorldbookPage(target);
+            if (tabTarget === 'gacha') { this.renderInventory(); this.renderExpandedGachaPool(); }
+            if (tabTarget === 'config') this.renderCortexSnapshot();
+        }
+        this.syncPanelBrandTitle(tabTarget);
+    },
+
+    openPrimaryTab(tabName = 'desire') {
+        this.openModal();
+        const p = $id(panelId);
+        if (!p) return;
+        if (userState.isInnerWorld) {
+            userState.isInnerWorld = false;
+            saveState();
+            const tabsBar = p.querySelector('.lilith-tabs');
+            const contentArea = p.querySelector('.lilith-content-area');
+            const innerWorld = $id('lilith-inner-world');
+            const worldToggle = $id('lilith-world-toggle');
+            if (tabsBar) tabsBar.style.display = '';
+            if (contentArea) contentArea.style.display = '';
+            if (innerWorld) innerWorld.style.display = 'none';
+            if (worldToggle) worldToggle.textContent = '👁️';
+        }
+        this.switchPrimaryTab(tabName);
+    },
+
     bindInternalEvents() {
         const p = $id(panelId);
         if (!p) return;
         p.querySelectorAll('.lilith-tab').forEach(tab => {
             tab.addEventListener('click', () => {
-                const name = tab.dataset.target;
-                p.querySelectorAll('.lilith-tab').forEach(t => t.classList.remove('active'));
-                p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.remove('active'));
-                tab.classList.add('active');
-                const target = $id(`page-${name}`);
-                if (target) { target.classList.add('active'); target.scrollTop = 0; }
-                if (name === 'entity') this.refreshWorldbookDisplay();
-                if (name === 'memory') this.renderMemoryUI();
-                if (name === 'gacha') { this.renderInventory(); this.renderExpandedGachaPool(); }
-                if (name === 'desire' && target) DesireWorkspace.mountPanel(target);
-                if (name === 'config') this.renderCortexSnapshot();
-                this.syncPanelBrandTitle(name);
+                this.switchPrimaryTab(tab.dataset.target || 'desire');
+            });
+        });
+        $id('sw-companion-subbar')?.querySelectorAll('.sw-comp-subtab').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.switchCompanionSubPage(btn.dataset.compPage || 'chat');
             });
         });
         $id('lilith-panel-close-btn')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.closeModal(); });
@@ -2708,36 +2839,22 @@ export const UIManager = {
         this.syncPanelBrandTitle();
     },
 
-    syncPanelBrandTitle(targetTab = '') {
+    syncPanelBrandTitle() {
         const brandEl = $id('sw-panel-brand-name');
         if (!brandEl) return;
-        let activeName = targetTab;
-        if (!activeName) {
-            const activeTabEl = $id(panelId)?.querySelector?.('.lilith-tab.active');
-            activeName = activeTabEl?.dataset?.target || 'chat';
-        }
-        brandEl.textContent = activeName === 'desire' ? '梵妮莎的欲望引擎' : 'Sigea world';
+        brandEl.textContent = '梵妮莎的欲望引擎';
     },
 
     openDesireTab(subTab = null) {
-        this.openModal();
-        const p = $id(panelId);
-        if (!p) return;
-        if (userState.isInnerWorld) {
-            userState.isInnerWorld = false;
-            saveState();
-            const tabsBar = p.querySelector('.lilith-tabs');
-            const contentArea = p.querySelector('.lilith-content-area');
-            const innerWorld = $id('lilith-inner-world');
-            const worldToggle = $id('lilith-world-toggle');
-            if (tabsBar) tabsBar.style.display = '';
-            if (contentArea) contentArea.style.display = '';
-            if (innerWorld) innerWorld.style.display = 'none';
-            if (worldToggle) worldToggle.textContent = '👁️';
+        if (subTab === 'worldbook' || subTab === 'tab4') {
+            this.openPrimaryTab('worldbook');
+            return;
         }
-        p.querySelectorAll('.lilith-tab').forEach(t => t.classList.toggle('active', t.dataset.target === 'desire'));
-        p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.toggle('active', pg.id === 'page-desire'));
-        this.syncPanelBrandTitle('desire');
+        if (subTab === 'achievements') {
+            this.openPrimaryTab('achievements');
+            return;
+        }
+        this.openPrimaryTab('desire');
         const page = $id('page-desire');
         if (page) {
             DesireWorkspace.mountPanel(page, { subTab });
@@ -3434,6 +3551,92 @@ export const UIManager = {
             armConfirm(e.currentTarget, '再点', () => { assistantManager.deleteApiPreset(name); this.refreshStaticConfig(); this.syncSettingsDrawerValues(); });
         });
 
+        // Global Full Plugin Profile Center (Layer 2 Presets)
+        const afterProfileChanged = (msgText) => {
+            invalidatePaletteCatalogCache();
+            syncDesirePrompts();
+            this.renderPersonaSourceGroup();
+            this.refreshStaticConfig();
+            this.updateUI();
+            this.syncSettingsDrawerValues();
+            DesireWorkspace.refreshAllMounted();
+            OptionDock.mountOrUpdate();
+            if (msgText) this.showToast(msgText, 'success');
+        };
+        document.querySelectorAll('[data-sw-profile]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const pid = btn.dataset.swProfile;
+                if (!pid) return;
+                const res = applyPluginProfile(pid, { preserveApiSecrets: true });
+                if (res.ok) afterProfileChanged(`已切换全体预设：${res.name}`);
+            });
+        });
+        on('cfg-plugin-profile-apply', 'click', () => {
+            const pid = $id('cfg-plugin-profile-select')?.value;
+            if (!pid) return;
+            const res = applyPluginProfile(pid, { preserveApiSecrets: true });
+            if (res.ok) afterProfileChanged(`已应用自定义全体预设：${res.name}`);
+        });
+        on('cfg-plugin-profile-del', 'click', (e) => {
+            const pid = $id('cfg-plugin-profile-select')?.value;
+            if (!pid) return;
+            armConfirm(e.currentTarget, '再点删除', () => {
+                const res = deleteCustomPluginProfile(pid);
+                if (res.ok) afterProfileChanged('已删除自定义全体预设');
+            });
+        });
+        on('cfg-plugin-profile-save', 'click', () => {
+            const name = ($id('cfg-plugin-profile-name')?.value || '').trim();
+            const res = saveCustomPluginProfile(name);
+            if (!res.ok) { this.showToast(res.error || '请输入预设名', 'warning'); return; }
+            afterProfileChanged(`已保存全体预设：${res.profile.name}`);
+        });
+        on('cfg-plugin-profile-export', 'click', async () => {
+            const json = exportPluginProfileJson(userState.activePluginProfile);
+            try {
+                await navigator.clipboard?.writeText?.(json);
+                this.showToast('全体预设 JSON 已复制到剪贴板', 'success');
+            } catch {
+                const box = $id('cfg-plugin-profile-import-box');
+                const ta = $id('cfg-plugin-profile-import-text');
+                if (box && ta) { box.style.display = 'block'; ta.value = json; }
+                this.showToast('已在下方输入框展开预设 JSON，可手动复制', 'info');
+            }
+        });
+        on('cfg-plugin-profile-import-toggle', 'click', () => {
+            const box = $id('cfg-plugin-profile-import-box');
+            if (box) box.style.display = box.style.display === 'none' ? 'block' : 'none';
+        });
+        on('cfg-plugin-profile-import-run', 'click', () => {
+            const raw = ($id('cfg-plugin-profile-import-text')?.value || '').trim();
+            const res = importPluginProfileJson(raw, { applyImmediately: true });
+            if (!res.ok) { this.showToast(res.error || '导入失败', 'warning'); return; }
+            afterProfileChanged(`已导入并应用全体预设：${res.profile.name}`);
+        });
+        on('cfg-enable-sigea-pack', 'change', (e) => {
+            userState.enableSigeaBuiltinPack = e.target.checked;
+            saveState();
+            afterProfileChanged(e.target.checked ? '已启用西吉亚 423 角色与调色板内置包' : '已关闭西吉亚内置包，恢复通用纯净模式');
+        });
+        on('cfg-use-tavern-main', 'change', (e) => {
+            userState.useTavernMainConnection = e.target.checked;
+            saveState();
+            this.showToast(e.target.checked ? '已开启酒馆主连接零配置回退' : '已关闭酒馆主连接回退', 'info');
+        });
+        on('cfg-sub-api-protocol', 'change', (e) => {
+            userState.subApiProtocol = e.target.value === 'standard' ? 'standard' : 'kunlun_handshake';
+            userState.kunlunJailbreakEnabled = userState.subApiProtocol !== 'standard';
+            saveState();
+            this.syncSettingsDrawerValues();
+            this.showToast(`副 API 协议已切换为：${userState.subApiProtocol === 'standard' ? '标准通用协议' : '昆仑四轮握手'}`, 'info');
+        });
+        on('cfg-container-compat', 'change', (e) => {
+            userState.containerCompatMode = e.target.value === 'kunlun_content_hidden' ? 'kunlun_content_hidden' : 'auto';
+            saveState();
+            syncDesirePrompts();
+            this.showToast(`输出容器兼容已切为：${userState.containerCompatMode === 'auto' ? '自动动态嗅探' : '昆仑双层锁定'}`, 'info');
+        });
+
         // Appearance
         on('cfg-pref-show-void-core', 'change', (e) => { this.setVoidCoreDockVisible(e.target.checked); });
         on('cfg-hide-avatar', 'change', (e) => { userState.hideAvatar = e.target.checked; this.updateAvatarStyle(); saveState(); this.syncSettingsDrawerValues(); });
@@ -3462,7 +3665,8 @@ export const UIManager = {
             btn.addEventListener('click', () => applyDashSkin(btn.dataset.skinPick));
         });
         on('cfg-avatar-size', 'input', (e) => {
-            userState.avatarSize = parseInt(e.target.value, 10) || 80;
+            const raw = parseInt(e.target.value, 10) || 48;
+            userState.avatarSize = Math.max(38, Math.min(72, raw));
             const v = $id('cfg-size-val'); if (v) v.textContent = userState.avatarSize;
             this.updateAvatarStyle(); saveState();
         });
@@ -3940,7 +4144,8 @@ export const UIManager = {
                                 <div class="vde-ext-gacha-title"><b>#${esc(it.code)} ${esc(it.name)}</b> <span class="vde-badge-sm">${esc(it.categoryName)}</span></div>
                                 <div class="vde-ext-gacha-desc">${esc(it.summary || String(it.content || '').slice(0, 160))}</div>
                                 <div class="vde-ext-gacha-ops">
-                                    <button type="button" class="vde-btn-xs" data-vde-gact="inject-x15" data-code="${esc(it.code)}">📦 具现投放到本轮微操</button>
+                                    <button type="button" class="vde-btn-xs" data-vde-gact="bag-x15" data-code="${esc(it.code)}">🎒 存入随身背包</button>
+                                    <button type="button" class="vde-btn-xs" data-vde-gact="inject-x15" data-code="${esc(it.code)}">📦 本轮具现</button>
                                     <button type="button" class="vde-btn-xs" data-vde-gact="fill-x15" data-code="${esc(it.code)}">✍️ 填入输入框</button>
                                 </div>
                             </div>
@@ -4018,10 +4223,24 @@ export const UIManager = {
                 this.renderExpandedGachaPool(pickRand(src, act === 'roll-sese-3' ? 3 : 1));
                 return;
             }
-            if (act === 'inject-x15' || act === 'fill-x15') {
+            if (act === 'bag-x15' || act === 'inject-x15' || act === 'fill-x15') {
                 const it = X15_DARKWEB_ITEMS.find(x => x.code === btn.dataset.code);
                 if (!it) return;
-                if (act === 'inject-x15') {
+                if (act === 'bag-x15') {
+                    if (!Array.isArray(userState.gachaInventory)) userState.gachaInventory = [];
+                    userState.gachaInventory.push({
+                        id: `x15_${it.code}`,
+                        name: it.name,
+                        tier: 'darkweb_x15',
+                        source: 'x15_gacha',
+                        desc: it.summary || String(it.content || '').slice(0, 180),
+                        summary: it.summary || String(it.content || '').slice(0, 180),
+                    });
+                    saveState();
+                    this.renderInventory();
+                    DesireWorkspace.refreshAllMounted();
+                    this.showBubble(`已存入共用随身背包：${it.name}`);
+                } else if (act === 'inject-x15') {
                     DesireEngine.queueItemInjection({ id: `x15_${it.code}`, name: it.name, source: 'x15', summary: it.summary || it.content });
                     syncDesirePrompts();
                     OptionDock.mountOrUpdate();
@@ -4066,9 +4285,8 @@ export const UIManager = {
         const av = $id(avatarId);
         const wrapper = $id(containerId);
         if (!av) return;
-        const rawSize = Number(userState.avatarSize) || 56;
-        const isNarrowMobile = typeof window !== 'undefined' && Number(window.innerWidth) > 0 && Number(window.innerWidth) <= 520;
-        const effectiveSize = isNarrowMobile ? Math.min(rawSize, 88) : rawSize;
+        const rawSize = Number(userState.avatarSize) || 48;
+        const effectiveSize = Math.max(38, Math.min(72, Math.round(rawSize)));
         av.style.display = userState.hideAvatar !== false ? 'none' : 'block';
         av.style.width = `${effectiveSize}px`;
         av.style.height = `${effectiveSize}px`;
@@ -4172,8 +4390,10 @@ export const UIManager = {
         panel?.classList.add('world-sink-effect', 'world-transitioning');
         if (toggle) toggle.textContent = userState.isInnerWorld ? '🌟' : '👁️';
         setTimeout(() => {
+            const compBar = $id('sw-companion-subbar');
             if (userState.isInnerWorld) {
                 if (tabs) tabs.style.display = 'none';
+                if (compBar) compBar.style.display = 'none';
                 if (content) content.style.display = 'none';
                 if (iw) {
                     iw.style.display = 'flex';
@@ -4183,6 +4403,10 @@ export const UIManager = {
             } else {
                 if (tabs) tabs.style.display = 'flex';
                 if (content) content.style.display = 'flex';
+                if (compBar) {
+                    const activePrimary = panel?.querySelector?.('.lilith-tab.active')?.dataset?.target;
+                    compBar.style.display = activePrimary === 'chat' ? 'flex' : 'none';
+                }
                 if (iw) iw.style.display = 'none';
             }
             setTimeout(() => {
@@ -4406,7 +4630,7 @@ export const UIManager = {
         }
         if (typeof globalThis.toastr !== 'undefined') {
             const fn = globalThis.toastr[tone] || globalThis.toastr.info;
-            fn.call(globalThis.toastr, message, 'Sigea world');
+            fn.call(globalThis.toastr, message, '梵妮莎的欲望引擎');
         }
     },
 

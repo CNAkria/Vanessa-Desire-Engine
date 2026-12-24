@@ -873,8 +873,9 @@ await test('8. Unified Void Core Dock: 3 modular tabs (choices/colorizer/databas
     assert.match(header.innerHTML, /sw-vc-avatar/, 'v4.3.0 must render circular persona avatar in Idle state');
     assert.match(header.innerHTML, /sw-vc-brain-box/, 'v4.3.0 must wrap rotating brain inside non-rotating horizontal .sw-vc-brain-box');
     assert.match(header.innerHTML, /sw-vc-brain-glyph sw-vc-brain-chroma/, 'v4.3.0 must render chromatic aberration brain glyph');
-    assert.match(header.innerHTML, /虚空核心/, 'v4.3.0 restores authentic Lilith dual-row title 虚空核心');
-    assert.match(header.innerHTML, /\(VOID_CORE\)/, 'v4.3.0 Idle subtitle must display (VOID_CORE)');
+    assert.match(header.innerHTML, /梵妮莎的欲望引擎/, 'v1.2.0 dock title must display 梵妮莎的欲望引擎');
+    assert.match(header.innerHTML, /v1\.2/, 'v1.2.0 Idle subtitle must display subtle v1.2');
+    assert.doesNotMatch(header.innerHTML, /\(VOID_CORE\)/, 'v1.2.0 Idle subtitle must NOT display legacy (VOID_CORE)');
     assert.match(header.innerHTML, /🧠/);
     assert.match(header.innerHTML, /data-vc-tab="choices"/);
     assert.match(header.innerHTML, /data-vc-tab="colorizer"/);
@@ -1966,17 +1967,11 @@ await test('19. v4.3.2 showVoidCoreDock 4-entry master toggle + right .sw-vc-fol
     assert.equal(mountedDock.parentElement, f0.mesBlock, 'Dock must stay anchored on non-empty #0 floor instead of jumping to empty 0-char #2 floor');
     assert.equal(f2.mesBlock.querySelector(`#${DOCK_ID}`), null, 'Empty 0-char #2 floor must NOT steal the dock');
 
-    // 19e. Right .sw-vc-fold-btn toggles collapse <-> expand strictly once per click (▾ <-> ▴)
+    // 19e. Legacy .sw-vc-fold-btn is removed in v1.2.0; clicking header toggles collapse <-> expand cleanly
     const header1 = mountedDock.querySelector('.sw-vc-header');
-    assert.match(header1.innerHTML, /class="sw-vc-fold-btn"/, 'Header must render right .sw-vc-fold-btn');
-    assert.match(header1.innerHTML, /sw-vc-fold-chevron[^>]*>▾</, 'Collapsed state must show ▾');
+    assert.doesNotMatch(header1.innerHTML, /class="sw-vc-fold-btn"/, 'v1.2.0 header must remove legacy .sw-vc-fold-btn');
+    assert.doesNotMatch(header1.innerHTML, /sw-vc-fold-chevron/, 'v1.2.0 header must remove legacy fold chevron');
 
-    // Simulate click on fold button cleanly (in MockElement innerHTML is string; click on headerBar via fold target)
-    // Create real child fold button check + headerBar click delegation verification
-    const fakeFoldTarget = mockDoc.createElement('button');
-    fakeFoldTarget.className = 'sw-vc-fold-btn';
-    // In real DOM headerBar.querySelector('.sw-vc-fold-btn') catches click & stops propagation;
-    // since MockElement parses innerHTML as text without child DOM nodes, verify handler behavior directly via real child test
     assert.equal(userState.voidCoreCollapsed, true);
     header1.dispatchEvent({
         type: 'click',
@@ -1984,9 +1979,9 @@ await test('19. v4.3.2 showVoidCoreDock 4-entry master toggle + right .sw-vc-fol
         preventDefault() {},
         stopPropagation() {},
     });
-    assert.equal(userState.voidCoreCollapsed, false, 'Clicking header/fold must expand once');
+    assert.equal(userState.voidCoreCollapsed, false, 'Clicking header must expand once');
     const expandedDock = mockDoc.getElementById(DOCK_ID);
-    assert.match(expandedDock.querySelector('.sw-vc-header').innerHTML, /sw-vc-fold-chevron[^>]*>▴</, 'Expanded state must show ▴');
+    assert.equal(expandedDock.classList.contains('is-collapsed'), false, 'Expanded dock must not carry .is-collapsed');
     assert.equal(expandedDock.querySelectorAll('.acu-opt-btn').length, 1, 'Expanded dock on #0 must preserve #0 choices');
 
     // Click again -> collapses back cleanly
@@ -1997,7 +1992,7 @@ await test('19. v4.3.2 showVoidCoreDock 4-entry master toggle + right .sw-vc-fol
         stopPropagation() {},
     });
     assert.equal(userState.voidCoreCollapsed, true, 'Second click must collapse cleanly');
-    assert.match(mockDoc.getElementById(DOCK_ID).querySelector('.sw-vc-header').innerHTML, /sw-vc-fold-chevron[^>]*>▾</);
+    assert.equal(mockDoc.getElementById(DOCK_ID).classList.contains('is-collapsed'), true, 'Collapsed dock must carry .is-collapsed');
 
     // Toggle showVoidCoreDock = false via UIManager.setVoidCoreDockVisible -> removes dock immediately, ProseColorizer still works!
     UIManager.setVoidCoreDockVisible(false);

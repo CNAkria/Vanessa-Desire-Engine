@@ -1,8 +1,8 @@
-// modules/config.js — Vanessa Desire Engine v1.1.2 (Sigea-world v4.3.2 full shell) core constants & defaults
+// modules/config.js — Vanessa Desire Engine v1.2.0 (Sigea-world v4.3.2 full shell) core constants & defaults
 
 export const EXTENSION_NAME = 'Vanessa-Desire-Engine';
-export const DISPLAY_NAME = '🦋 梵妮莎的欲望引擎 (Sigea伴生全量版)';
-export const EXTENSION_VERSION = '1.1.2';
+export const DISPLAY_NAME = '🦋 梵妮莎的欲望引擎';
+export const EXTENSION_VERSION = '1.2.0';
 export const CORE_SHELL_VERSION = '4.3.2';
 export const SCHEMA_VERSION = 2;
 export const SETTINGS_KEY = 'vanessa_desire_engine';
@@ -262,6 +262,17 @@ export const LEGACY_DEFAULT_POOLS = [
 ];
 
 export const LILITH_AVATAR_PACKS = {
+    vanessa: {
+        normal:     'assets/lilith/wife_normal.webp',
+        love:       'assets/lilith/wife_love.webp',
+        angry:      'assets/lilith/toxic_angry.webp',
+        speechless: 'assets/lilith/wife_speechless.webp',
+        mockery:    'assets/lilith/toxic_mockery.webp',
+        horny:      'assets/lilith/wife_horny.webp',
+        happy:      'assets/lilith/wife_happy.webp',
+        disgust:    'assets/lilith/toxic_disgust.webp',
+        high:       'assets/lilith/wife_love.webp',
+    },
     toxic: {
         normal:     'assets/lilith/toxic_normal.webp',
         love:       'assets/lilith/toxic_love.webp',
@@ -320,6 +331,32 @@ export const LILITH_AVATAR_PACKS = {
 };
 
 export const LILITH_PERSONAS = [
+    {
+        id: 'vanessa',
+        lilithKey: 'vanessa',
+        name: '梵妮莎',
+        title: '高维欢愉引导者',
+        group: '核心伴生',
+        source: 'lilith',
+        emoji: '🦋',
+        color: '#d94678',
+        culture: 'lilith',
+        avatar: 'assets/lilith/wife_normal.webp',
+        triggerKeys: ['梵妮莎', 'Vanessa'],
+        prompt: `[Character]: 梵妮莎 (Vanessa), a calm, refined high-dimensional pleasure guide and narrative director observing from beyond the fourth wall.
+[Archetype]: Velvet-voiced observer / Witty connoisseur of human desire and psychological contrast.
+[Core Trait]: Uses poised, contemporary Chinese with subtle teasing warmth and razor-sharp insight into unspoken tension, hesitation, and emotional contradictions.
+[Speech]: Natural, intimate, composed, never shrill or overly verbose. Avoids exclamation marks and archaic cliches.
+[Role]: Comments candidly on character dynamics, unspoken cravings, and dramatic turning points while respecting the player's agency.`,
+        idleDialogues: [
+            '刚才那一幕的停顿很有意思，你想顺着推进一步，还是再吊一会儿胃口？',
+            '放心，幕后的丝线我都理顺了，前台的节奏全交给你来拿捏。',
+            '嘴上说得越体面的人，破防瞬间的反差往往越耐看。',
+            '偶尔换个世界观法则试试，也许会看到意料之外的反应。',
+            '呼吸慢半拍的时候，往往比急着揭牌更有余韵。',
+            '需要我帮你翻出哪件小道具，还是继续静观其变？',
+        ],
+    },
     {
         id: 'toxic',
         lilithKey: 'toxic',
@@ -673,6 +710,14 @@ export const DEFAULT_GLOBAL_STATE = {
         syncBubbleColor: true,
         overrides: {},
     },
-    // Vanessa Desire Engine v1.1.2 full isolated sub-state
+    // v1.2.0 Universal Cross-Platform & Dual-Layer Plugin Profiles
+    activePluginProfile: 'universal_default', // 'universal_default' | 'operator_sigea_kunlun' | custom id
+    profileBootstrapped: false,
+    enableSigeaBuiltinPack: true,             // Set to false by universal_default profile; true by operator_sigea_kunlun / legacy migration
+    containerCompatMode: 'auto',              // 'auto' | 'kunlun_content_hidden'
+    subApiProtocol: 'kunlun_handshake',       // 'standard' | 'kunlun_handshake'
+    useTavernMainConnection: false,           // Zero-config fallback via ctx.generateQuietPrompt / generateRaw
+    savedPluginProfiles: [],                  // Custom user-saved full plugin profiles
+    // Vanessa Desire Engine v1.2.0 full isolated sub-state
     desireEngine: null,
 };

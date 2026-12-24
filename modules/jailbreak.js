@@ -153,6 +153,10 @@ function secureRandomInt(maxExclusive) {
  * Generate a high-entropy <roll_number> block to scatter prompt prefix/tail fingerprints.
  * Every invocation produces fresh random 7-digit integers and [A-E] edge letters.
  */
+export function shouldUseKunlunHandshake() {
+    return userState.subApiProtocol !== 'standard' && userState.kunlunJailbreakEnabled !== false;
+}
+
 export function generateKunlunRollBlock(lines = 4, cols = 16) {
     const letters = ['A', 'B', 'C', 'D', 'E'];
     const safeLines = Math.max(1, Math.min(12, parseInt(lines, 10) || 4));
@@ -563,7 +567,7 @@ function buildSystemInstruction({
     customCompanionRuleText = null,
 }) {
     const sections = [];
-    const useKunlun = userState.kunlunJailbreakEnabled !== false;
+    const useKunlun = shouldUseKunlunHandshake();
 
     if (useKunlun) {
         sections.push(generateKunlunRollBlock(2, 12));
@@ -807,7 +811,7 @@ function buildManuscriptContextTurn({
         parts.push(`[待处理文稿素材]：\n${String(userInput).trim()}`);
     }
 
-    const roll = userState.kunlunJailbreakEnabled !== false ? `${generateKunlunRollBlock(2, 12)}\n` : '';
+    const roll = shouldUseKunlunHandshake() ? `${generateKunlunRollBlock(2, 12)}\n` : '';
     const wrapped = `${roll}<manuscript_context>\n${parts.join('\n\n')}\n</manuscript_context>`;
     return substituteMacros(wrapped, uName, cName);
 }
@@ -884,7 +888,7 @@ function buildNeutralFormatTriggerTurn({
         spec = `请严格遵循上方系统规约与 <manuscript_context> 直接输出最终文本结果（不加前言、不加解释或免责声明）${theaterReminder}：`;
     }
 
-    const tailRoll = userState.kunlunJailbreakEnabled !== false ? `\n${generateKunlunRollBlock(4, 16)}` : '';
+    const tailRoll = shouldUseKunlunHandshake() ? `\n${generateKunlunRollBlock(4, 16)}` : '';
     return substituteMacros(`${spec}${customRuleReminder}${cortexPiggybackHint}${tailRoll}`, uName, cName);
 }
 
@@ -929,7 +933,7 @@ export function buildKunlunRequestPayload({
         ? Number(apiConfig.temperature)
         : 1.0;
     const configuredMaxTokens = Math.max(128, parseInt(apiConfig?.maxTokens, 10) || 4096);
-    const useKunlunHandshake = userState.kunlunJailbreakEnabled !== false;
+    const useKunlunHandshake = shouldUseKunlunHandshake();
     const effTheater = theaterContext || getEffectiveTheaterContext(persona?.id);
     const tavernSandbox = useKunlunHandshake ? extractTavernKunlunSandbox(stContextOverride) : null;
     const parsedInput = (taskType === 'bubble_reply' || taskType === 'panel_chat')

@@ -382,7 +382,10 @@ export const OptionDock = {
         const header = dock.querySelector('.sw-vc-header');
         if (header) header.classList.toggle('is-busy', busy);
         const subTag = dock.querySelector('.sw-vc-sub-tag');
-        if (subTag) subTag.textContent = busy ? 'THINKING…' : '(VOID_CORE)';
+        if (subTag) {
+            subTag.textContent = busy ? '思考中…' : 'v1.2';
+            subTag.classList.toggle('is-idle', !busy);
+        }
         const emptyHint = dock.querySelector('.acu-opt-empty-hint');
         if (emptyHint && !busy && Number.isFinite(Number(this.statusState?.mesId))) {
             const errMsg = this.statusState?.error || FastChannel.getLastFloorError(this.statusState.mesId, this.statusState.swipeId);
@@ -561,9 +564,10 @@ export const OptionDock = {
             return `<button type="button" class="sw-vc-tab-pill${isActive ? ' is-active' : ''}" data-vc-tab="${esc(tab.id)}" title="${esc(tab.title)}">${iconHtml}${labelHtml}</button>`;
         }).join('');
 
-        // 1:1 Original Lilith Dual-Row Bar + In-Place Zero-Ring Morphing Brain (B2-A / B2-B) + Right Fold Chevron Button
+        // Clean v1.2.0 Frosted Bar: [Avatar/Brain Morph] 梵妮莎的欲望引擎 v1.2 | 🎯 选项 | 🎨 着色 | 📊 数据 | 🦋 欲望
+        // Right .sw-vc-fold-btn removed per v1.2.0 UI spec (click header blank area or active tab pill to toggle collapse)
         headerBar.innerHTML = `
-            <div class="sw-vc-morph-slot" role="button" tabindex="0" title="${isCollapsed ? '点击展开虚空核心' : '点击折叠虚空核心'}">
+            <div class="sw-vc-morph-slot" role="button" tabindex="0" title="${isCollapsed ? '点击展开底栏' : '点击收起底栏'}">
                 <div class="dash-avatar-circle sw-vc-avatar" style="background-image: url('${esc(avatarUrl)}'), url('${esc(fallbackUrl)}');"></div>
                 <div class="sw-vc-brain-stage" aria-hidden="true">
                     <span class="sw-vc-brain-box">
@@ -573,14 +577,11 @@ export const OptionDock = {
             </div>
             <div class="sw-vc-main-col">
                 <div class="sw-vc-title-row">
-                    <span class="dash-header-text sw-vc-title">虚空核心</span>
-                    <span class="sw-vc-sub-tag">${isBusy ? 'THINKING…' : '(VOID_CORE)'}</span>
+                    <span class="dash-header-text sw-vc-title">梵妮莎的欲望引擎</span>
+                    <span class="sw-vc-sub-tag${isBusy ? '' : ' is-idle'}">${isBusy ? '思考中…' : 'v1.2'}</span>
                 </div>
                 <div class="sw-vc-tab-bar">${tabPillsHtml}</div>
             </div>
-            <button type="button" class="sw-vc-fold-btn" aria-label="${isCollapsed ? '展开虚空核心' : '收起虚空核心'}" aria-expanded="${isCollapsed ? 'false' : 'true'}" title="${isCollapsed ? '点击展开虚空核心' : '点击收起虚空核心'}">
-                <span class="sw-vc-fold-chevron" aria-hidden="true">${isCollapsed ? '▾' : '▴'}</span>
-            </button>
         `;
 
         const toggleCollapse = () => {

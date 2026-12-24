@@ -1,7 +1,16 @@
-// modules/desire_engine.js — Vanessa Desire Engine v1.1.2 core state machine, 14 system suites,
-// A5 fertility cycle, 12-hotzone development model, 408 achievements, micro queue, wardrobe pinning & 4-mode API routing
+// modules/desire_engine.js — Vanessa Desire Engine v1.2.0 core state machine, 32 system suites,
+// Layer 1 desire presets, linkedGateUids smart sync, cross-gender anatomy templates, per-chat isolation,
+// mesId+swipeId rollback, paradox simulation, persistent darkweb items & universal sub-API routing
 
-import { getSTContext, userState, saveState, registerDesireStateNormalizer } from './storage.js';
+import {
+    getSTContext,
+    userState,
+    saveState,
+    saveChatMetadataSafe,
+    saveChatMessagesSafe,
+    registerDesireStateNormalizer,
+    registerDesirePresetApplier,
+} from './storage.js';
 import {
     V9_DEFAULT_ENABLED_UIDS,
     TAB1_SUBJECT_SPEC,
@@ -12,6 +21,8 @@ import {
     ABYSS_POOLS_4,
     PREGNANCY_CYCLE_CONSTANTS,
     V211_HOTZONES_12,
+    BODY_ANATOMY_TEMPLATES,
+    FLIRT_643_TOKEN_UID_MAP,
     HARVESTER_18DIM_SCHEMA,
     FLIRT_643_ROUTER_SPEC,
 } from './desire_data/v10_4_registry.js';
@@ -26,6 +37,8 @@ import {
     pullEnabledStatesFromWorldbook,
     getDesireWorldbookStatus,
     markUserUidMutation,
+    resolveEntriesSummaryByUids,
+    resolveEntriesSummaryByUidsSync,
 } from './desire_worldbook_bridge.js';
 import {
     GOOGLE_SAFETY_FULL,
@@ -33,6 +46,7 @@ import {
     KUNLUN_LITERARY_WORKBENCH_CALIBRATION,
     KUNLUN_MANUSCRIPT_ACK,
     generateKunlunRollBlock,
+    shouldUseKunlunHandshake,
     sanitizeCompanionContextText,
     extractAndStripModelOutput,
     parseOpenAiStreamOrJsonResponse,
@@ -245,6 +259,225 @@ export function getHotzoneStageInfo(dev) {
     return { dev: clamped, level: 0, stageName: '未开发' };
 }
 
+const FEMALE_SVG_COORDS = Object.freeze({
+    earNeck:    { x: 69, y: 24, short: '耳廓后颈' },
+    oral:       { x: 60, y: 29, short: '唇舌口腔' },
+    clavicle:   { x: 49, y: 47, short: '锁骨肩颈' },
+    chest:      { x: 50, y: 66, short: '双乳乳尖' },
+    armHand:    { x: 27, y: 92, short: '手腕指尖' },
+    waistBelly: { x: 60, y: 86, short: '腰窝小腹' },
+    womb:       { x: 60, y: 103, short: '宫颈深处' },
+    hips:       { x: 40, y: 114, short: '臀瓣股沟' },
+    clit:       { x: 55, y: 116, short: '阴蒂敏感核' },
+    vagina:     { x: 60, y: 122, short: '前穴甬道' },
+    anal:       { x: 74, y: 116, short: '后庭菊穴' },
+    thighFoot:  { x: 48, y: 168, short: '大腿足趾' },
+});
+
+const MALE_HOTZONE_OVERRIDES = Object.freeze({
+    earNeck: {
+        baseline: '喉结与颈侧警戒感较强，被温热呼吸贴近时会下意识紧绷下颌',
+        reactions: [
+            '耳廓与喉结保持日常防备，尚未受近距刺激',
+            '轻触喉结与颈侧时吞咽一顿，耳根迅速升温',
+            '唇舌沿颈侧滑过喉结时呼吸明显加重，肩背微微僵硬',
+            '舔吮耳垂与喉结引发低沉压抑喘息，掌心反扣寻觅支撑',
+            '颈侧与喉结成为显著弱点，气息掠过便克制不住轻颤',
+            '耳廓与喉结完全敏化，轻咬即刻击溃克制防线',
+        ],
+        tease: '（贴近{name}颈侧放缓呼吸，指腹沿着滚动的喉结轻按，唇瓣顺势贴上耳廓低语）',
+    },
+    chest: {
+        baseline: '胸膛肌理紧实克制，很少承受细致揉按与挑逗',
+        reactions: [
+            '胸膛与乳首维持初始平缓反应',
+            '指腹划过胸肌轮廓与乳首时胸口微紧，呼吸略显停顿',
+            '轻捻乳首激起意外酥麻，胸膛起伏频率明显加快',
+            '唇舌含吮与指尖拨弄交替时喉间溢出一声低哑闷哼',
+            '隔衣擦碰胸前乳首便迅速发硬泛红，眼神泛起暗潮',
+            '胸膛乳首化作高敏快感开关，持续揉捻即可令其呼吸失控',
+        ],
+        tease: '（掌心贴住{name}温热胸膛缓滑，指腹故意停在微微发硬的乳首上轻揉打圈）',
+    },
+    clit: {
+        baseline: '冠沟与系带极其敏锐，轻触便会引起下腹瞬间绷紧',
+        reactions: [
+            '冠沟与系带处于未开发基线，刺激耐受尚低',
+            '指腹隔着薄布擦过冠沟便激起细微抽动与滚烫脉动',
+            '湿润指尖细致摩挲系带时呼吸发沉，前端迅速沁出清亮腺液',
+            '轻含慢吮冠沟并配合指腹点按，腰腹开始抑制不住地轻顶',
+            '稍作打圈挑逗便充血发胀发颤，快感迅速积聚至临界边缘',
+            '冠沟与系带高度敏化，舌尖细密扫过即可直接逼至失控高潮',
+        ],
+        tease: '（拇指蘸取湿润水光顺着{name}发烫的冠沟缓缓画圈，指腹精准擦过最敏感的系带位置）',
+    },
+    vagina: {
+        baseline: '柱身紧绷炙热，被完整握住时脉动感格外清晰',
+        reactions: [
+            '柱身与根部尚未适应持续节奏掌控',
+            '掌心贴合柱身缓缓套弄时呼吸渐粗，体温显著抬升',
+            '指腹沿根部向顶端缓慢撸动，能感到明显抽搐与沉重吐息',
+            '快慢交替配合临界悬停寸止时眼神泛湿，主动迎合掌心节奏',
+            '单是轻握根部控住节奏便全身发紧，急切渴求更深包裹',
+            '柱身与根部完全驯服于掌控节奏，稍作加速即可触发连续震颤',
+        ],
+        tease: '（掌心完整包住{name}炙热挺立的柱身，从根部缓缓向上贴合滑磨，故意在临界处放慢节奏）',
+    },
+    womb: {
+        baseline: '深处前列腺防线紧闭，从未体会过来自内侧的深层压迫',
+        reactions: [
+            '前列腺区域处于完全未开发状态，戒备心极强',
+            '浅探触及前壁微凸时浑身猛然一僵，传出陌生而尖锐的酸胀电流',
+            '循序渐进轻按碾磨后紧张感松动，酸胀开始转为奇异酥麻',
+            '稳定按压前列腺点即可诱发连绵低喘与腰胯失控轻颤',
+            '前列腺区域逐渐形成强烈依赖，深处按压瞬间令理智发白',
+            '前列腺彻底敏化为直通失神开关，持续刺激即可引出连绵干潮与泄身',
+        ],
+        tease: '（借着温热润滑缓缓深探，指腹精准抵住{name}内侧隐秘的前列腺微凸轻轻按压打圈）',
+    },
+});
+
+const FUTA_HOTZONE_OVERRIDES = Object.freeze({
+    clit: {
+        baseline: '前端阳具与冠沟极为敏锐，轻触便令双处同步泛起燥热',
+        reactions: [
+            '前端阳具与冠沟保持初始敏锐度，尚未充分刺激',
+            '隔衣摩擦前端轮廓便微微抬头，冠沟渗出些许清亮前液',
+            '指腹沿冠沟与系带打圈挑逗时细喘不断，身后花穴同步泛潮',
+            '含吮前端配合轻揉根部时腰胯急颤，双重快感相互叠加放大',
+            '稍一拨弄前端便炙热充血发颤，前后敏感带同步涌出强烈渴求',
+            '前端冠沟敏感度彻底解放，持续刺激即可触发前后共振的灭顶高潮',
+        ],
+        tease: '（指尖顺着{name}温热的前端阳具缓缓游走，拇指细细擦过发烫的冠沟，同时留意另一处泛起的湿润）',
+    },
+});
+
+export function getAnatomyTemplate(anatomyType = 'female') {
+    const key = (anatomyType === 'male' || anatomyType === 'futa') ? anatomyType : 'female';
+    const raw = BODY_ANATOMY_TEMPLATES?.[key] || BODY_ANATOMY_TEMPLATES?.female || { id: 'female', label: '女性躯体', supportsPregnancy: true, zones: [] };
+    const zones = (Array.isArray(raw.zones) && raw.zones.length > 0 ? raw.zones : V211_HOTZONES_12).map(z => {
+        const fb = FEMALE_SVG_COORDS[z.id] || { x: 60, y: 100, short: z.label };
+        return {
+            id: z.id,
+            label: z.label || fb.short,
+            short: z.short || String(z.label || fb.short).slice(0, 5),
+            x: Number.isFinite(Number(z.x)) ? Number(z.x) : fb.x,
+            y: Number.isFinite(Number(z.y)) ? Number(z.y) : fb.y,
+        };
+    });
+    return {
+        id: key,
+        label: raw.label || (key === 'male' ? '男性躯体' : key === 'futa' ? '双性躯体' : '女性躯体'),
+        supportsPregnancy: raw.supportsPregnancy !== undefined ? Boolean(raw.supportsPregnancy) : key !== 'male',
+        zones,
+    };
+}
+
+function getHotzoneDetailSpec(hzId, anatomyType = 'female') {
+    if (anatomyType === 'male' && MALE_HOTZONE_OVERRIDES[hzId]) return MALE_HOTZONE_OVERRIDES[hzId];
+    if (anatomyType === 'futa' && FUTA_HOTZONE_OVERRIDES[hzId]) return FUTA_HOTZONE_OVERRIDES[hzId];
+    return HOTZONE_DETAIL_MAP[hzId] || null;
+}
+
+export function isGenericWorldCardName(rawName) {
+    const s = String(rawName || '').trim();
+    if (!s) return true;
+    // Strip bracketed/parenthesized version prefixes such as [A1221_4]; if no CJK or Latin letters remain (e.g. pure emoji ensemble card), treat as generic world container
+    const stripped = s.replace(/\[[^\]]*\]|\([^)]*\)|（[^）]*）/g, '').trim();
+    if (!stripped || !/[\u4e00-\u9fffA-Za-z]/.test(stripped)) return true;
+    return /模拟器|世界|学园|宗门|大陆|群像|RPG|剧场|Sandbox|World|系统总控|默认角色/i.test(s);
+}
+
+function isIgnorableExtractedRole(roleName, protagonistName = '') {
+    const r = stripExcl(roleName);
+    if (!r) return true;
+    if (protagonistName && r === stripExcl(protagonistName)) return true;
+    if (/^(?:旁白|系统|解说|画外音|narrator|system|user|player|玩家|主角|你|我)$/i.test(r)) return true;
+    if (isGenericWorldCardName(r)) return true;
+    return false;
+}
+
+function extractRealSpeakerFromFloor(msg, protagonistName = '') {
+    if (!msg || typeof msg !== 'object') return '';
+    // 1. Prefer highest-frequency real character role from FastChannel spans of the active swipe
+    const swipeKey = String(msg.swipe_id ?? 0);
+    const fcRec = msg.extra?.sigeaWorld?.fastChannel?.[swipeKey];
+    const patchChar = stripExcl(fcRec?.vdeStatePatch?.character || '');
+    if (patchChar && !isIgnorableExtractedRole(patchChar, protagonistName)) {
+        return patchChar;
+    }
+    const spans = Array.isArray(fcRec?.spans) ? fcRec.spans : [];
+    if (spans.length > 0) {
+        const counts = new Map();
+        for (const sp of spans) {
+            const role = stripExcl(sp?.roleName || sp?.role || '');
+            if (isIgnorableExtractedRole(role, protagonistName)) continue;
+            const weight = sp?.kind === 'dialogue' ? 3 : 1;
+            counts.set(role, (counts.get(role) || 0) + weight);
+        }
+        if (counts.size > 0) {
+            let bestRole = '';
+            let bestCount = -1;
+            for (const [role, cnt] of counts.entries()) {
+                if (cnt > bestCount) {
+                    bestRole = role;
+                    bestCount = cnt;
+                }
+            }
+            if (bestRole) return bestRole;
+        }
+    }
+
+    // 2. Fallback: extract [[角色名:: speaker tags from floor prose
+    const rawMes = String(msg.mes || '');
+    if (rawMes.includes('[[')) {
+        const counts = new Map();
+        const tagRe = /\[\[([^\]\[:：\n]{1,24})::/g;
+        let m;
+        while ((m = tagRe.exec(rawMes)) !== null) {
+            const role = stripExcl(m[1] || '');
+            if (isIgnorableExtractedRole(role, protagonistName)) continue;
+            counts.set(role, (counts.get(role) || 0) + 1);
+        }
+        if (counts.size > 0) {
+            let bestRole = '';
+            let bestCount = -1;
+            for (const [role, cnt] of counts.entries()) {
+                if (cnt > bestCount) {
+                    bestRole = role;
+                    bestCount = cnt;
+                }
+            }
+            if (bestRole) return bestRole;
+        }
+    }
+    return '';
+}
+
+function purgeGenericDossierKeys(bucket, de) {
+    if (bucket?.dossiers && typeof bucket.dossiers === 'object') {
+        for (const k of Object.keys(bucket.dossiers)) {
+            if (k && k !== '当前出场角色' && isGenericWorldCardName(k)) {
+                delete bucket.dossiers[k];
+            }
+        }
+        const realKeys = Object.keys(bucket.dossiers).filter(k => k && k !== '当前出场角色' && !isGenericWorldCardName(k));
+        if (realKeys.length > 0 && bucket.dossiers['当前出场角色']) {
+            delete bucket.dossiers['当前出场角色'];
+            if (bucket.activeCharName === '当前出场角色') bucket.activeCharName = realKeys[0];
+        }
+    }
+    if (bucket && bucket.activeCharName && isGenericWorldCardName(bucket.activeCharName)) {
+        bucket.activeCharName = '';
+    }
+    if (de && de.focusedCharacter && isGenericWorldCardName(de.focusedCharacter)) {
+        de.focusedCharacter = '';
+    }
+    if (de && de.activeCharName && isGenericWorldCardName(de.activeCharName)) {
+        de.activeCharName = '';
+    }
+}
+
 let promptSyncCallback = null;
 export function registerPromptSyncer(fn) {
     if (typeof fn === 'function') promptSyncCallback = fn;
@@ -252,6 +485,180 @@ export function registerPromptSyncer(fn) {
 function syncPromptsSafely() {
     if (typeof promptSyncCallback === 'function') {
         try { promptSyncCallback(); } catch { /* ignore */ }
+    }
+}
+
+let optionPackApplier = null;
+export function registerOptionPackApplier(fn) {
+    if (typeof fn === 'function') optionPackApplier = fn;
+}
+
+// Per-chat isolated state & floor swipe rollback caches
+const CHAT_DESIRE_META_KEY = 'vanessaDesireChatState';
+const fallbackChatStateMap = new Map();
+const floorBaselineCache = new Map();  // `${chatKey}:${mesId}` -> snapshot
+const floorSwipeCache = new Map();     // `${chatKey}:${mesId}:${swipeId}` -> snapshot
+const lastAppliedSwipeMap = new Map(); // `${chatKey}:${mesId}` -> swipeId string
+
+function deepClone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+}
+
+export function createDefaultChatStatCounters() {
+    return {
+        sexCount: 0,
+        creampieCount: 0,
+        orgasmCount: 0,
+        tuneScore: 0,
+        toysUsedCount: 0,
+        darkwebUsedCount: 0,
+    };
+}
+
+export function getCurrentDesireChatKey() {
+    const ctx = getSTContext();
+    if (!ctx) return 'default';
+    if (ctx.chatId) return String(ctx.chatId);
+    if (ctx.chat_id) return String(ctx.chat_id);
+    const charName = ctx.characters?.[ctx.characterId]?.name || ctx.name2 || '';
+    return `char_${ctx.characterId ?? 'x'}_${String(charName || 'default').slice(0, 24)}`;
+}
+
+export function getChatDesireState() {
+    const ctx = getSTContext();
+    const chatKey = getCurrentDesireChatKey();
+    const ensureBucket = (holder) => {
+        if (!holder.byChat || typeof holder.byChat !== 'object') {
+            holder.byChat = {};
+        }
+        if (!holder.byChat[chatKey] || typeof holder.byChat[chatKey] !== 'object') {
+            holder.byChat[chatKey] = {
+                activeCharName: '',
+                dossiers: {},
+                chatStatCounters: createDefaultChatStatCounters(),
+            };
+        }
+        const b = holder.byChat[chatKey];
+        if (!b.dossiers || typeof b.dossiers !== 'object') b.dossiers = {};
+        b.chatStatCounters = { ...createDefaultChatStatCounters(), ...(b.chatStatCounters || {}) };
+        if (typeof b.activeCharName !== 'string') b.activeCharName = '';
+        return b;
+    };
+
+    if (ctx && ctx.chatMetadata && typeof ctx.chatMetadata === 'object') {
+        if (!ctx.chatMetadata[CHAT_DESIRE_META_KEY] || typeof ctx.chatMetadata[CHAT_DESIRE_META_KEY] !== 'object') {
+            ctx.chatMetadata[CHAT_DESIRE_META_KEY] = { byChat: {} };
+        }
+        return ensureBucket(ctx.chatMetadata[CHAT_DESIRE_META_KEY]);
+    }
+    if (!fallbackChatStateMap.has(chatKey)) {
+        fallbackChatStateMap.set(chatKey, {
+            activeCharName: '',
+            dossiers: {},
+            chatStatCounters: createDefaultChatStatCounters(),
+        });
+    }
+    return fallbackChatStateMap.get(chatKey);
+}
+
+function persistChatDesireState() {
+    saveChatMetadataSafe();
+    saveState();
+}
+
+export function getChatStatCounters() {
+    return getChatDesireState().chatStatCounters;
+}
+
+export function bumpChatStatCounter(field, delta = 1) {
+    const stats = getChatStatCounters();
+    if (!Object.prototype.hasOwnProperty.call(stats, field)) return 0;
+    stats[field] = Math.max(0, (Number(stats[field]) || 0) + Number(delta || 0));
+    persistChatDesireState();
+    return stats[field];
+}
+
+export function resetCurrentChatStats() {
+    const bucket = getChatDesireState();
+    bucket.chatStatCounters = createDefaultChatStatCounters();
+    for (const d of Object.values(bucket.dossiers || {})) {
+        if (d?.purity) {
+            d.purity.intimateCount = 0;
+            d.purity.creampieCount = 0;
+            d.purity.orgasmCount = 0;
+        }
+    }
+    persistChatDesireState();
+    DesireEngine.emitChange('chat_stats_reset');
+    return bucket.chatStatCounters;
+}
+
+function captureChatSnapshot() {
+    const bucket = getChatDesireState();
+    return deepClone({
+        activeCharName: bucket.activeCharName,
+        dossiers: bucket.dossiers,
+        chatStatCounters: bucket.chatStatCounters,
+    });
+}
+
+function applyChatSnapshot(snap) {
+    if (!snap || typeof snap !== 'object') return false;
+    const bucket = getChatDesireState();
+    bucket.activeCharName = String(snap.activeCharName || '');
+    bucket.dossiers = deepClone(snap.dossiers || {});
+    bucket.chatStatCounters = { ...createDefaultChatStatCounters(), ...(deepClone(snap.chatStatCounters || {})) };
+    const de = getDesireState();
+    de.activeCharName = bucket.activeCharName;
+    de.dossiers = bucket.dossiers;
+    persistChatDesireState();
+    return true;
+}
+
+function prepareFloorMutationBaseline(mesId, swipeId, { isFullFloorRun = false } = {}) {
+    const idx = parseInt(mesId, 10);
+    if (!Number.isFinite(idx)) return;
+    const swKey = String(swipeId ?? 0);
+    const chatKey = getCurrentDesireChatKey();
+    const floorKey = `${chatKey}:${idx}`;
+    const ctx = getSTContext();
+    const msg = Array.isArray(ctx?.chat) ? ctx.chat[idx] : null;
+    if (msg && (!msg.extra || typeof msg.extra !== 'object')) msg.extra = {};
+
+    const existingBaseline = msg?.extra?.vdePreFloorBaseline || floorBaselineCache.get(floorKey) || null;
+    if (!existingBaseline) {
+        const snap = captureChatSnapshot();
+        floorBaselineCache.set(floorKey, snap);
+        if (msg) {
+            msg.extra.vdePreFloorBaseline = deepClone(snap);
+            saveChatMessagesSafe();
+        }
+    } else {
+        const prevAppliedSwipe = lastAppliedSwipeMap.get(floorKey);
+        if (isFullFloorRun || (prevAppliedSwipe !== undefined && prevAppliedSwipe !== swKey)) {
+            applyChatSnapshot(existingBaseline);
+        }
+    }
+}
+
+function commitFloorSwipeSnapshot(mesId, swipeId) {
+    const idx = parseInt(mesId, 10);
+    if (!Number.isFinite(idx)) return;
+    const swKey = String(swipeId ?? 0);
+    const chatKey = getCurrentDesireChatKey();
+    const floorKey = `${chatKey}:${idx}`;
+    const snap = captureChatSnapshot();
+    floorSwipeCache.set(`${floorKey}:${swKey}`, snap);
+    lastAppliedSwipeMap.set(floorKey, swKey);
+    const ctx = getSTContext();
+    const msg = Array.isArray(ctx?.chat) ? ctx.chat[idx] : null;
+    if (msg) {
+        if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
+        if (!msg.extra.vdeSwipeResult || typeof msg.extra.vdeSwipeResult !== 'object') {
+            msg.extra.vdeSwipeResult = {};
+        }
+        msg.extra.vdeSwipeResult[swKey] = deepClone(snap);
+        saveChatMessagesSafe();
     }
 }
 
@@ -270,10 +677,11 @@ export function createV9BaselineUidStates() {
     return map;
 }
 
-export function createDefaultDossier(name = '当前角色') {
+export function createDefaultDossier(name = '当前出场角色', anatomyType = 'female') {
+    const tpl = getAnatomyTemplate(anatomyType);
     const hotzones = {};
-    for (const hz of V211_HOTZONES_12) {
-        const meta = HOTZONE_DETAIL_MAP[hz.id];
+    for (const hz of tpl.zones) {
+        const meta = getHotzoneDetailSpec(hz.id, tpl.id);
         hotzones[hz.id] = {
             id: hz.id,
             label: hz.label,
@@ -284,7 +692,8 @@ export function createDefaultDossier(name = '当前角色') {
         };
     }
     return {
-        name: stripExcl(name) || '当前角色',
+        name: stripExcl(name) || '当前出场角色',
+        anatomyType: tpl.id,
         evilWoman: {
             playerLv: 1,
             playerHp: 100,
@@ -395,7 +804,27 @@ export function createDefaultDesireEngineState() {
             model: '',
             temperature: 0.35,
         },
-        stageGate: '',     // '' | 'daily' | 'tease' | 'climax' | 'after'
+        // Layer 1 Desire Engine Presets
+        activeDesirePresetId: 'v9_default',
+        savedDesirePresets: [],
+        // Scope, Anchor, Option Pack Sync & Smart Linked Gates
+        targetScope: 'all',          // 'all' | 'focused'
+        focusedCharacter: '',
+        promptAnchorMode: 'chat_tail', // 'chat_tail' | 'post_history'
+        autoSyncSystemOptionPack: true,
+        autoOpenedGatesBySuite: {},  // suiteId -> number[] of linkedGateUids auto-opened by that suite
+        // Vanessa Paradox Simulation (High-Dimensional Worldview Override)
+        paradoxSim: {
+            enabled: false,
+            mode: 'common_sense_override', // 'common_sense_override' | 'lucid_anomaly_cage'
+            preSimFloorId: null,
+            pendingDismissNotice: false,
+        },
+        // Cross-turn persistent Darkweb items / talismans (max 4, injected at @D2)
+        persistentItems: [],
+        // Flirt 6.4.3 resolved live content cache for direct @D2 injection
+        _activeFlirt643ResolvedText: '',
+        stageGate: '',     // Deprecated in v1.2.0 (kept empty for state compatibility)
         postCumLock: false,
         proseMixMode: 'single', // 'single' | 'dual'
         proseSelectionOrder: [],
@@ -451,9 +880,9 @@ export function createDefaultDesireEngineState() {
             play_cards_used: 0,
         },
         uiState: {
-            drawerTab: 'status',
+            drawerTab: 'control',
             engineTab: 'control',
-            engineLeft: { control: 'channel', style: 'prose', systems: 'shelfA' },
+            engineLeft: { control: 'preset', style: 'prose', systems: 'systems' },
             masterTab: 'tab1',
             masterLeft: { tab1: 'gaze', tab2: 'prose', tab3: 'shelfA', tab4: 'outlet' },
             activeHotzone: 'earNeck',
@@ -471,6 +900,9 @@ export function createDefaultDesireEngineState() {
             v7ExpandedGroup: '',
             x15Search: '',
             x15Cat: 'all',
+            darkwebCustomOpen: false,
+            stealthBehindRevealed: false,
+            controlAdvancedOpen: false,
             builderStep: { who: '', where: '', action: '', pace: '', line: '' },
             expandedCards: {},
             gachaPool: 'fate',
@@ -482,6 +914,7 @@ export function createDefaultDesireEngineState() {
             achSearch: '',
             playCategory: '全部',
             playSearch: '',
+            playSubMode: 'roleplay',
         },
     };
 }
@@ -495,6 +928,19 @@ export function normalizeDesireEngineState(raw) {
         ...raw,
         engineMasterEnabled: raw.engineMasterEnabled !== false,
         dedicatedApi: { ...def.dedicatedApi, ...(raw.dedicatedApi || {}) },
+        activeDesirePresetId: typeof raw.activeDesirePresetId === 'string' && raw.activeDesirePresetId.trim() ? raw.activeDesirePresetId.trim() : 'v9_default',
+        savedDesirePresets: Array.isArray(raw.savedDesirePresets) ? raw.savedDesirePresets.slice(0, 24) : [],
+        targetScope: raw.targetScope === 'focused' ? 'focused' : 'all',
+        focusedCharacter: typeof raw.focusedCharacter === 'string' ? raw.focusedCharacter : '',
+        promptAnchorMode: raw.promptAnchorMode === 'post_history' ? 'post_history' : 'chat_tail',
+        autoSyncSystemOptionPack: raw.autoSyncSystemOptionPack !== false,
+        autoOpenedGatesBySuite: raw.autoOpenedGatesBySuite && typeof raw.autoOpenedGatesBySuite === 'object' ? raw.autoOpenedGatesBySuite : {},
+        paradoxSim: {
+            ...def.paradoxSim,
+            ...(raw.paradoxSim && typeof raw.paradoxSim === 'object' ? raw.paradoxSim : {}),
+        },
+        persistentItems: Array.isArray(raw.persistentItems) ? raw.persistentItems.filter(Boolean).slice(0, 4) : [],
+        _activeFlirt643ResolvedText: typeof raw._activeFlirt643ResolvedText === 'string' ? raw._activeFlirt643ResolvedText : '',
         uidStates: { ...(raw.uidStates && typeof raw.uidStates === 'object' ? raw.uidStates : def.uidStates) },
         enabledSystems: { ...def.enabledSystems, ...(raw.enabledSystems || {}) },
         flirt643State: { ...def.flirt643State, ...(raw.flirt643State || {}) },
@@ -521,8 +967,13 @@ export function normalizeDesireEngineState(raw) {
     };
 
     if (!DESIRE_API_MODE_META[merged.apiMode]) merged.apiMode = 'none';
-    if (!['', 'daily', 'tease', 'climax', 'after'].includes(merged.stageGate)) merged.stageGate = '';
+    merged.stageGate = '';
     merged.postCumLock = Boolean(merged.postCumLock);
+    if (!['common_sense_override', 'lucid_anomaly_cage'].includes(merged.paradoxSim.mode)) {
+        merged.paradoxSim.mode = 'common_sense_override';
+    }
+    merged.paradoxSim.enabled = Boolean(merged.paradoxSim.enabled);
+    merged.paradoxSim.pendingDismissNotice = Boolean(merged.paradoxSim.pendingDismissNotice);
     if (merged.proseMixMode !== 'dual') merged.proseMixMode = 'single';
     if (merged.ntrVariant !== 'inevitable') merged.ntrVariant = 'reversible';
     if (!['lurk', 'interlude', 'push'].includes(merged.tempoState.tier)) merged.tempoState.tier = 'lurk';
@@ -535,6 +986,7 @@ export function normalizeDesireEngineState(raw) {
     if (!['distant', 'close'].includes(merged.corruptionState.intimacyAxis)) merged.corruptionState.intimacyAxis = 'distant';
     if (merged.uiState.qrChainJoiner !== '然后') merged.uiState.qrChainJoiner = '同时';
     if (!['battle', 'shop', 'identity'].includes(merged.uiState.ewSubView)) merged.uiState.ewSubView = 'battle';
+    if (!['roleplay', 'positions'].includes(merged.uiState.playSubMode)) merged.uiState.playSubMode = 'roleplay';
 
     return merged;
 }
@@ -547,21 +999,52 @@ export function getDesireState() {
 }
 
 export function getActiveCharacterName() {
+    const bucket = getChatDesireState();
     const de = getDesireState();
-    if (de.activeCharName && de.activeCharName.trim()) return de.activeCharName.trim();
+    purgeGenericDossierKeys(bucket, de);
+
+    if (bucket.activeCharName && bucket.activeCharName.trim() && !isGenericWorldCardName(bucket.activeCharName)) {
+        return bucket.activeCharName.trim();
+    }
+    if (de.focusedCharacter && de.focusedCharacter.trim() && !isGenericWorldCardName(de.focusedCharacter)) {
+        return de.focusedCharacter.trim();
+    }
     const ctx = getSTContext();
-    const charName = ctx?.characters?.[ctx?.characterId]?.name || ctx?.name2 || '';
-    return stripExcl(charName) || '当前角色';
+    const cardName = stripExcl(ctx?.characters?.[ctx?.characterId]?.name || ctx?.name2 || '');
+    if (cardName && !isGenericWorldCardName(cardName)) {
+        return cardName;
+    }
+    // Generic world/simulator/emoji-ensemble card detected: inspect recent AI floors for real speakers, FastChannel spans roles, or [[Role:: tags
+    const protagonistName = stripExcl(ctx?.name1 || '');
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    for (let i = chat.length - 1; i >= Math.max(0, chat.length - 12); i--) {
+        const m = chat[i];
+        if (!m || m.is_user || m.is_system) continue;
+        const nm = stripExcl(m.name || '');
+        if (nm && !isGenericWorldCardName(nm)) return nm;
+        const extracted = extractRealSpeakerFromFloor(m, protagonistName);
+        if (extracted) return extracted;
+    }
+    const existingKeys = Object.keys(bucket.dossiers || {}).filter(k => k && k !== '当前出场角色' && !isGenericWorldCardName(k));
+    if (existingKeys.length > 0) return existingKeys[0];
+    return '当前出场角色';
 }
 
 export function ensureCharacterDossier(charName = '') {
     const de = getDesireState();
-    const key = stripExcl(charName) || getActiveCharacterName();
-    if (!de.dossiers[key]) {
-        de.dossiers[key] = createDefaultDossier(key);
+    const bucket = getChatDesireState();
+    purgeGenericDossierKeys(bucket, de);
+    const rawKey = stripExcl(charName);
+    const key = (rawKey && !isGenericWorldCardName(rawKey)) ? rawKey : getActiveCharacterName();
+
+    if (!bucket.dossiers[key]) {
+        bucket.dossiers[key] = createDefaultDossier(key, 'female');
     } else {
-        const base = createDefaultDossier(key);
-        const cur = de.dossiers[key];
+        const cur = bucket.dossiers[key];
+        const anat = (cur.anatomyType === 'male' || cur.anatomyType === 'futa') ? cur.anatomyType : 'female';
+        cur.anatomyType = anat;
+        const base = createDefaultDossier(key, anat);
+        const tpl = getAnatomyTemplate(anat);
         cur.evilWoman = {
             ...base.evilWoman,
             ...(cur.evilWoman || {}),
@@ -583,14 +1066,14 @@ export function ensureCharacterDossier(charName = '') {
         cur.purity = { ...base.purity, ...(cur.purity || {}) };
         const mergedHz = {};
         const levelToDefaultDev = [0, 15, 35, 60, 85, 100];
-        for (const hz of V211_HOTZONES_12) {
+        for (const hz of tpl.zones) {
             const defHz = base.hotzones[hz.id];
             const rawHz = cur.hotzones?.[hz.id] || {};
             const hasDev = typeof rawHz.dev === 'number' && Number.isFinite(rawHz.dev);
             const fallbackLv = Math.max(0, Math.min(5, Math.round(Number(rawHz.level) || 0)));
             const devVal = hasDev ? Math.max(0, Math.min(100, Math.round(rawHz.dev))) : levelToDefaultDev[fallbackLv];
             const info = getHotzoneStageInfo(devVal);
-            const meta = HOTZONE_DETAIL_MAP[hz.id];
+            const meta = getHotzoneDetailSpec(hz.id, anat);
             const cleanNote = (v, fb) => {
                 const s = String(v || '').trim();
                 if (!s || s === '初见敏感未开发' || s === '尚未深入触碰') return fb;
@@ -607,7 +1090,41 @@ export function ensureCharacterDossier(charName = '') {
         }
         cur.hotzones = mergedHz;
     }
-    return de.dossiers[key];
+    de.dossiers = bucket.dossiers;
+    return bucket.dossiers[key];
+}
+
+export function doesCharacterSupportPregnancy(charName = '') {
+    const dossier = ensureCharacterDossier(charName);
+    return getAnatomyTemplate(dossier.anatomyType).supportsPregnancy;
+}
+
+export function setCharacterAnatomyType(charName, anatomyType) {
+    const valid = (anatomyType === 'male' || anatomyType === 'futa') ? anatomyType : 'female';
+    const dossier = ensureCharacterDossier(charName);
+    const prev = dossier.anatomyType || 'female';
+    dossier.anatomyType = valid;
+    const tpl = getAnatomyTemplate(valid);
+    for (const hz of tpl.zones) {
+        const rec = dossier.hotzones?.[hz.id];
+        if (!rec) continue;
+        rec.label = hz.label;
+        if (prev !== valid) {
+            const meta = getHotzoneDetailSpec(hz.id, valid);
+            if (meta) {
+                rec.initialNote = meta.baseline;
+                rec.currentNote = meta.reactions?.[rec.level || 0] || meta.reactions?.[0] || rec.currentNote;
+            }
+        }
+    }
+    if (!tpl.supportsPregnancy && dossier.cycle) {
+        dossier.cycle.pregnant = false;
+        dossier.cycle.pregnantWeeks = 0;
+    }
+    persistChatDesireState();
+    syncPromptsSafely();
+    DesireEngine.emitChange('anatomy');
+    return dossier;
 }
 
 // ==================== A5 Menstrual Cycle & Conception Probability Engine ====================
@@ -656,8 +1173,11 @@ export function runConceptionCheck(charName = '', rng = Math.random) {
     const roll = typeof rng === 'function' ? Number(rng()) : Math.random();
     const conceived = !dossier.cycle.pregnant && roll < calc.probability;
     dossier.purity.intimateCount = (Number(dossier.purity.intimateCount) || 0) + 1;
+    const stats = getChatStatCounters();
+    stats.sexCount = (Number(stats.sexCount) || 0) + 1;
     if (dossier.cycle.protection === 'none') {
         dossier.purity.creampieCount = (Number(dossier.purity.creampieCount) || 0) + 1;
+        stats.creampieCount = (Number(stats.creampieCount) || 0) + 1;
     }
     if (conceived) {
         dossier.cycle.pregnant = true;
@@ -668,7 +1188,7 @@ export function runConceptionCheck(charName = '', rng = Math.random) {
     } else {
         dossier.cycle.lastCheckLog = `第 ${dossier.cycle.day} 天（${calc.phase.label} · 概率 ${calc.percentText}）检定未中奖`;
     }
-    saveState();
+    persistChatDesireState();
     return { conceived, roll, ...calc, log: dossier.cycle.lastCheckLog };
 }
 
@@ -796,16 +1316,26 @@ export const DesireEngine = {
         const de = getDesireState();
         const es = de.enabledSystems || {};
         const alerts = [];
-        if (es.A3_ntr_progression && es.A4_ntl_hunter) {
-            alerts.push({
-                level: 'warn',
-                text: '当前同时开启了 NTR（苦主视角）与 NTL（主动夺妻视角），两套叙事主视角存在拉扯，建议按本局定位保留其一。',
-            });
+        const seenPairs = new Set();
+
+        for (const [sysId, suite] of Object.entries(SYSTEM_SUITES_14)) {
+            if (!es[sysId] || !Array.isArray(suite.mutexWithSuites)) continue;
+            for (const otherId of suite.mutexWithSuites) {
+                if (!es[otherId]) continue;
+                const pairKey = [sysId, otherId].sort().join('|');
+                if (seenPairs.has(pairKey)) continue;
+                seenPairs.add(pairKey);
+                const otherSuite = SYSTEM_SUITES_14[otherId];
+                alerts.push({
+                    level: 'warn',
+                    text: `当前同时开启了「${suite.title}」与「${otherSuite?.title || otherId}」，两套系统存在主视角或核心机制互斥，建议按本局定位保留其一。`,
+                });
+            }
         }
-        if (es.B8_horny_ghost_1130 && (de.stageGate === 'daily' || Boolean(de.uidStates?.['9407']))) {
+        if (es.B8_horny_ghost_1130 && Boolean(de.uidStates?.['9407'])) {
             alerts.push({
                 level: 'warn',
-                text: '全局高欲倒贴覆写与「日常门控 / AI 矜持慢热」存在方向冲突，建议调整其中一项。',
+                text: '全员高欲服务社会模拟与「AI 矜持慢热」存在方向冲突，建议调整其中一项。',
             });
         }
         const heavyCount = HEAVY_STATUS_OR_FOLD_SUITES.filter(id => Boolean(es[id])).length;
@@ -816,6 +1346,83 @@ export const DesireEngine = {
             });
         }
         return alerts;
+    },
+
+    hasActiveBehindFoldSystem() {
+        const de = getDesireState();
+        const es = de.enabledSystems || {};
+        return Object.values(SYSTEM_SUITES_14).some(s => Boolean(s.hasBehindFold && es[s.id]));
+    },
+
+    onChatChanged() {
+        const de = getDesireState();
+        const bucket = getChatDesireState();
+        de.activeCharName = bucket.activeCharName || '';
+        de.dossiers = bucket.dossiers || {};
+        this.emitChange('chat_changed');
+    },
+
+    restoreFloorSwipeState(mesId, targetSwipeId = null) {
+        const idx = parseInt(mesId, 10);
+        if (!Number.isFinite(idx)) return false;
+        const chatKey = getCurrentDesireChatKey();
+        const floorKey = `${chatKey}:${idx}`;
+        const ctx = getSTContext();
+        const msg = Array.isArray(ctx?.chat) ? ctx.chat[idx] : null;
+        const sw = String(targetSwipeId !== null && targetSwipeId !== undefined ? targetSwipeId : (msg?.swipe_id ?? 0));
+
+        const swipeSnap = msg?.extra?.vdeSwipeResult?.[sw] || floorSwipeCache.get(`${floorKey}:${sw}`) || null;
+        if (swipeSnap) {
+            applyChatSnapshot(swipeSnap);
+            lastAppliedSwipeMap.set(floorKey, sw);
+            syncPromptsSafely();
+            this.emitChange('swipe_restore');
+            return true;
+        }
+        const baseSnap = msg?.extra?.vdePreFloorBaseline || floorBaselineCache.get(floorKey) || null;
+        if (baseSnap) {
+            applyChatSnapshot(baseSnap);
+            lastAppliedSwipeMap.delete(floorKey);
+            syncPromptsSafely();
+            this.emitChange('swipe_restore');
+            return true;
+        }
+        return false;
+    },
+
+    handleFloorDeleted(mesId, deletedMsgSnapshot = null) {
+        const idx = parseInt(mesId, 10);
+        if (!Number.isFinite(idx)) return false;
+        const chatKey = getCurrentDesireChatKey();
+        const floorKey = `${chatKey}:${idx}`;
+        const ctx = getSTContext();
+        const msg = deletedMsgSnapshot || (Array.isArray(ctx?.chat) ? ctx.chat[idx] : null);
+        const baseSnap = msg?.extra?.vdePreFloorBaseline || floorBaselineCache.get(floorKey) || null;
+
+        // Clean cached snapshots for this and subsequent floor indices
+        for (const k of [...floorBaselineCache.keys()]) {
+            if (!k.startsWith(`${chatKey}:`)) continue;
+            const n = parseInt(k.slice(chatKey.length + 1), 10);
+            if (Number.isFinite(n) && n >= idx) floorBaselineCache.delete(k);
+        }
+        for (const k of [...floorSwipeCache.keys()]) {
+            if (!k.startsWith(`${chatKey}:`)) continue;
+            const n = parseInt(k.slice(chatKey.length + 1).split(':')[0], 10);
+            if (Number.isFinite(n) && n >= idx) floorSwipeCache.delete(k);
+        }
+        for (const k of [...lastAppliedSwipeMap.keys()]) {
+            if (!k.startsWith(`${chatKey}:`)) continue;
+            const n = parseInt(k.slice(chatKey.length + 1), 10);
+            if (Number.isFinite(n) && n >= idx) lastAppliedSwipeMap.delete(k);
+        }
+
+        if (baseSnap) {
+            applyChatSnapshot(baseSnap);
+            syncPromptsSafely();
+            this.emitChange('floor_deleted');
+            return true;
+        }
+        return false;
     },
 
     /**
@@ -1039,11 +1646,13 @@ export const DesireEngine = {
 
     setActiveCharName(charName) {
         const clean = stripExcl(charName);
-        if (!clean) return getActiveCharacterName();
+        if (!clean || isGenericWorldCardName(clean)) return getActiveCharacterName();
         const de = getDesireState();
+        const bucket = getChatDesireState();
+        bucket.activeCharName = clean;
         de.activeCharName = clean;
         ensureCharacterDossier(clean);
-        saveState();
+        persistChatDesireState();
         syncPromptsSafely();
         this.emitChange('active_char');
         return clean;
@@ -1053,26 +1662,29 @@ export const DesireEngine = {
         const clean = stripExcl(charName);
         if (!clean) return null;
         const de = getDesireState();
+        const bucket = getChatDesireState();
         if (!de.customRoles.includes(clean)) de.customRoles.push(clean);
+        bucket.activeCharName = clean;
         de.activeCharName = clean;
         const dossier = ensureCharacterDossier(clean);
-        saveState();
+        persistChatDesireState();
         syncPromptsSafely();
         this.emitChange('dossier_char');
         return dossier;
     },
 
     getDossierCharacterList() {
-        const de = getDesireState();
+        const bucket = getChatDesireState();
         const names = new Set();
         const active = getActiveCharacterName();
-        if (active) names.add(active);
+        if (active && !isGenericWorldCardName(active)) names.add(active);
         for (const nm of this.scanPresentRoles()) {
-            if (nm) names.add(nm);
+            if (nm && !isGenericWorldCardName(nm)) names.add(nm);
         }
-        for (const k of Object.keys(de.dossiers || {})) {
-            if (k && k.trim()) names.add(k.trim());
+        for (const k of Object.keys(bucket.dossiers || {})) {
+            if (k && k.trim() && !isGenericWorldCardName(k)) names.add(k.trim());
         }
+        if (names.size === 0) names.add('当前出场角色');
         return [...names];
     },
 
@@ -1082,22 +1694,30 @@ export const DesireEngine = {
         if (!hz) return null;
         const nextDev = reset ? 0 : Math.max(0, Math.min(100, Math.round((Number(hz.dev) || 0) + Number(delta || 0))));
         const info = getHotzoneStageInfo(nextDev);
-        const meta = HOTZONE_DETAIL_MAP[hzId];
+        const meta = getHotzoneDetailSpec(hzId, dossier.anatomyType || 'female');
         hz.dev = info.dev;
         hz.level = info.level;
         hz.currentNote = meta?.reactions?.[info.level] || hz.currentNote;
-        saveState();
+        if (!reset && Number(delta) > 0) {
+            bumpChatStatCounter('tuneScore', Math.round(Number(delta) / 3) || 1);
+        } else {
+            persistChatDesireState();
+        }
+        syncPromptsSafely();
         this.emitChange('hotzone');
         return { ...hz, stageName: info.stageName };
     },
 
     getHotzoneTeaseText(charName, hzId) {
-        const cleanName = stripExcl(charName) || getActiveCharacterName();
-        const meta = HOTZONE_DETAIL_MAP[hzId];
+        const dossier = ensureCharacterDossier(charName);
+        const cleanName = stripExcl(charName) || dossier.name || getActiveCharacterName();
+        const anat = dossier.anatomyType || 'female';
+        const meta = getHotzoneDetailSpec(hzId, anat);
         if (meta?.tease) {
             return meta.tease.replace(/\{name\}/g, cleanName);
         }
-        const hzMeta = V211_HOTZONES_12.find(x => x.id === hzId);
+        const tpl = getAnatomyTemplate(anat);
+        const hzMeta = tpl.zones.find(x => x.id === hzId);
         const label = hzMeta?.label || '敏感部位';
         return `（缓缓贴近${cleanName}，指尖试探着轻触其${label}并观察呼吸变化）`;
     },
@@ -1193,10 +1813,72 @@ export const DesireEngine = {
 
         de.enabledSystems[sysId] = next;
         const updates = collectUidChangesForSystem(sysId, next, de.ntrVariant, de.uidStates);
+        const autoOpenedGates = [];
+        const autoRestoredGates = [];
+
+        // Smart "Framework x Knowledge" linkedGateUids auto-open & safe auto-restore
+        if (!de.autoOpenedGatesBySuite || typeof de.autoOpenedGatesBySuite !== 'object') {
+            de.autoOpenedGatesBySuite = {};
+        }
+        const linkedGates = Array.isArray(suite.linkedGateUids) ? suite.linkedGateUids.map(Number).filter(Number.isFinite) : [];
+        if (next && linkedGates.length > 0) {
+            const newlyOpened = [];
+            for (const gUid of linkedGates) {
+                if (!de.uidStates[String(gUid)]) {
+                    updates[String(gUid)] = true;
+                    newlyOpened.push(gUid);
+                    autoOpenedGates.push(gUid);
+                }
+            }
+            if (newlyOpened.length > 0) {
+                de.autoOpenedGatesBySuite[sysId] = newlyOpened;
+            } else {
+                delete de.autoOpenedGatesBySuite[sysId];
+            }
+        } else if (!next) {
+            const prevAuto = Array.isArray(de.autoOpenedGatesBySuite[sysId]) ? de.autoOpenedGatesBySuite[sysId] : [];
+            for (const gUid of prevAuto) {
+                // Only close if NO other enabled suite still depends on gUid; otherwise transfer ownership so it closes cleanly when the last dependent suite closes
+                const dependentOwner = Object.entries(de.enabledSystems).find(([otherId, isOn]) => {
+                    if (!isOn || otherId === sysId) return false;
+                    const otherGates = SYSTEM_SUITES_14[otherId]?.linkedGateUids;
+                    return Array.isArray(otherGates) && otherGates.map(Number).includes(Number(gUid));
+                });
+                if (!dependentOwner) {
+                    updates[String(gUid)] = false;
+                    autoRestoredGates.push(gUid);
+                } else {
+                    const [otherId] = dependentOwner;
+                    const curList = Array.isArray(de.autoOpenedGatesBySuite[otherId]) ? de.autoOpenedGatesBySuite[otherId] : [];
+                    if (!curList.includes(Number(gUid))) {
+                        de.autoOpenedGatesBySuite[otherId] = [...curList, Number(gUid)];
+                    }
+                }
+            }
+            delete de.autoOpenedGatesBySuite[sysId];
+        }
+
         for (const [k, v] of Object.entries(updates)) {
             de.uidStates[k] = v;
         }
         if (Object.keys(updates).length > 0) markUserUidMutation();
+
+        // Optional linkedOptionPackId auto-sync (e.g. A1 -> vde_evil_woman_4color, A2 -> vde_stealth_cuckold_probe, A4 -> vde_ntl_hunter_pack)
+        let appliedOptionPackId = '';
+        if (next && suite.linkedOptionPackId && de.autoSyncSystemOptionPack !== false && typeof optionPackApplier === 'function') {
+            const packRes = optionPackApplier(suite.linkedOptionPackId);
+            if (packRes?.ok) appliedOptionPackId = suite.linkedOptionPackId;
+        }
+
+        // Refresh Flirt 6.4.3 direct content if C2 enabled
+        if (sysId === 'C2_flirt_643_router') {
+            if (next) {
+                this.refreshActiveFlirt643Content().catch(() => {});
+            } else {
+                de._activeFlirt643ResolvedText = '';
+            }
+        }
+
         saveState();
         syncPromptsSafely();
         this.emitChange('system');
@@ -1204,7 +1886,377 @@ export const DesireEngine = {
         const syncPromise = Object.keys(updates).length > 0
             ? batchSetUidsEnabled(updates, { immediate: Boolean(immediateSync) }).catch(() => ({ ok: false, saved: false, changed: 0 }))
             : Promise.resolve({ ok: true, saved: false, changed: 0 });
-        return { ok: true, sysId, enabled: next, updates, syncPromise };
+        return {
+            ok: true,
+            sysId,
+            enabled: next,
+            updates,
+            autoOpenedGates,
+            autoRestoredGates,
+            appliedOptionPackId,
+            syncPromise,
+        };
+    },
+
+    applyLinkedOptionPack(packId) {
+        if (typeof optionPackApplier !== 'function' || !packId) {
+            return { ok: false, error: '选项包服务尚未就绪' };
+        }
+        const res = optionPackApplier(packId);
+        if (res?.ok) this.emitChange('option_pack');
+        return res;
+    },
+
+    // ==================== Flirt 6.4.3 Direct UID Resolver ====================
+
+    resolveFlirt643ActiveUids() {
+        const de = getDesireState();
+        const st = de.flirt643State || {};
+        const tokenMap = FLIRT_643_TOKEN_UID_MAP || {};
+        const keys = [];
+        const pushTok = (raw) => {
+            const t = String(raw || '').trim();
+            if (!t) return;
+            keys.push(t);
+            if (!t.startsWith('[')) keys.push(`[${t}]`);
+            else keys.push(t.replace(/^\[|\]$/g, ''));
+        };
+
+        const styleVal = st.style || '甜撩';
+        pushTok(`DT_STYLE:${styleVal}`);
+        const allLocked = Array.isArray(FLIRT_643_ROUTER_SPEC?.coreLockedTokens) ? FLIRT_643_ROUTER_SPEC.coreLockedTokens : [];
+        for (const t of allLocked.slice(0, 8)) pushTok(t);
+        const styles = Array.isArray(FLIRT_643_ROUTER_SPEC?.styles) ? FLIRT_643_ROUTER_SPEC.styles : [];
+        const sIdx = styles.indexOf(styleVal);
+        if (sIdx >= 0) {
+            if (allLocked[8 + sIdx]) pushTok(allLocked[8 + sIdx]);
+            if (allLocked[16 + sIdx]) pushTok(allLocked[16 + sIdx]);
+        }
+        if (st.corpusToken) pushTok(st.corpusToken);
+        if (st.quoteMode && st.quoteMode !== 'OFF' && st.quoteBankToken) pushTok(st.quoteBankToken);
+        if (st.detailTag) pushTok(st.detailTag);
+
+        const uids = [];
+        const seen = new Set();
+        for (const k of keys) {
+            const arr = tokenMap[k];
+            if (!Array.isArray(arr)) continue;
+            for (const u of arr) {
+                const n = Number(u);
+                if (Number.isFinite(n) && !seen.has(n)) {
+                    seen.add(n);
+                    uids.push(n);
+                }
+            }
+        }
+        return uids;
+    },
+
+    getFlirt643SyncSummary(maxChars = 760) {
+        const uids = this.resolveFlirt643ActiveUids();
+        if (uids.length === 0) return '';
+        return resolveEntriesSummaryByUidsSync(uids, { maxChars });
+    },
+
+    async refreshActiveFlirt643Content(maxChars = 760) {
+        const de = getDesireState();
+        if (!de.enabledSystems?.C2_flirt_643_router) {
+            de._activeFlirt643ResolvedText = '';
+            return { ok: true, uids: [], text: '' };
+        }
+        const uids = this.resolveFlirt643ActiveUids();
+        const text = uids.length > 0 ? await resolveEntriesSummaryByUids(uids, { maxChars }) : '';
+        de._activeFlirt643ResolvedText = text;
+        syncPromptsSafely();
+        return { ok: true, uids, text };
+    },
+
+    onWorldInfoActivated(activatedList = []) {
+        const de = getDesireState();
+        if (!de.enabledSystems?.C2_flirt_643_router || !Array.isArray(activatedList)) return;
+        const wantedUids = this.resolveFlirt643ActiveUids();
+        if (wantedUids.length === 0) return;
+        const present = new Set(activatedList.map(it => Number(it?.uid)));
+        const missing = wantedUids.filter(u => !present.has(u));
+        if (missing.length > 0 && !de._activeFlirt643ResolvedText) {
+            de._activeFlirt643ResolvedText = resolveEntriesSummaryByUidsSync(missing, { maxChars: 760 });
+            syncPromptsSafely();
+        }
+    },
+
+    // ==================== Paradox Simulation, Target Scope, Anchor & Persistent Darkweb Items ====================
+
+    setTargetScope(scope, focusedChar = '') {
+        const de = getDesireState();
+        de.targetScope = scope === 'focused' ? 'focused' : 'all';
+        if (focusedChar !== undefined && focusedChar !== null) {
+            de.focusedCharacter = stripExcl(focusedChar);
+        }
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('target_scope');
+        return { targetScope: de.targetScope, focusedCharacter: de.focusedCharacter };
+    },
+
+    setPromptAnchorMode(mode) {
+        const de = getDesireState();
+        de.promptAnchorMode = mode === 'post_history' ? 'post_history' : 'chat_tail';
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('anchor_mode');
+        return de.promptAnchorMode;
+    },
+
+    setAutoSyncOptionPack(enabled) {
+        const de = getDesireState();
+        de.autoSyncSystemOptionPack = Boolean(enabled);
+        saveState();
+        this.emitChange('auto_opt_pack');
+        return de.autoSyncSystemOptionPack;
+    },
+
+    setParadoxSim({ enabled, mode } = {}) {
+        const de = getDesireState();
+        if (enabled !== undefined) {
+            de.paradoxSim.enabled = Boolean(enabled);
+            if (de.paradoxSim.enabled) {
+                de.paradoxSim.pendingDismissNotice = false;
+                const chatLen = (getSTContext()?.chat || []).length;
+                if (de.paradoxSim.preSimFloorId === null) {
+                    de.paradoxSim.preSimFloorId = Math.max(0, chatLen - 1);
+                }
+            }
+        }
+        if (mode === 'common_sense_override' || mode === 'lucid_anomaly_cage') {
+            de.paradoxSim.mode = mode;
+        }
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('paradox_sim');
+        return { ...de.paradoxSim };
+    },
+
+    async startParadoxSimulationBranch() {
+        const ctx = getSTContext();
+        const de = getDesireState();
+        const chatLen = (ctx?.chat || []).length;
+        de.paradoxSim.enabled = true;
+        de.paradoxSim.pendingDismissNotice = false;
+        de.paradoxSim.preSimFloorId = Math.max(0, chatLen - 1);
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('paradox_sim');
+        try {
+            if (typeof ctx?.executeSlashCommandsWithOptions === 'function') {
+                await ctx.executeSlashCommandsWithOptions('/branch-create');
+                return { ok: true, branched: true };
+            }
+            if (typeof ctx?.executeSlashCommands === 'function') {
+                await ctx.executeSlashCommands('/branch-create');
+                return { ok: true, branched: true };
+            }
+        } catch {
+            // Fall back to graceful status notice
+        }
+        return { ok: true, branched: false, hint: '已启用悖论模拟覆写；若需独立试玩支线，可在酒馆顶栏手动新建聊天分支' };
+    },
+
+    dismissParadoxSimulation({ immediateSync = false } = {}) {
+        const de = getDesireState();
+        const updates = {};
+        for (const [id, suite] of Object.entries(SYSTEM_SUITES_14)) {
+            if (suite.tabCategory === 'simulation' && de.enabledSystems[id]) {
+                const res = this.toggleSystemSuite(id, false, { immediateSync });
+                if (res?.updates) Object.assign(updates, res.updates);
+            }
+        }
+        de.paradoxSim.enabled = false;
+        de.paradoxSim.pendingDismissNotice = true;
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('paradox_dismiss');
+        return { ok: true, pendingDismissNotice: true, updates };
+    },
+
+    equipPersistentItem({ id = '', name = '', target = '', effect = '', source = 'darkweb' } = {}) {
+        const cleanName = stripExcl(name);
+        if (!cleanName) return { ok: false, error: '奇物名称不能为空' };
+        const de = getDesireState();
+        const list = Array.isArray(de.persistentItems) ? [...de.persistentItems] : [];
+        const itemId = String(id || `pitem_${Date.now().toString(36)}`);
+        const rec = {
+            id: itemId,
+            name: cleanName,
+            target: stripExcl(target || getActiveCharacterName() || '当前焦点角色'),
+            effect: stripExcl(effect || '按奇物规则持续生效').slice(0, 320),
+            source: String(source || 'darkweb'),
+        };
+        const existingIdx = list.findIndex(x => x.id === itemId || x.name === cleanName);
+        if (existingIdx >= 0) {
+            list[existingIdx] = rec;
+        } else {
+            if (list.length >= 4) {
+                return { ok: false, full: true, error: '持续生效奇物槽位上限为 4 件，请先卸下其中一件' };
+            }
+            list.push(rec);
+        }
+        de.persistentItems = list;
+        bumpChatStatCounter('darkwebUsedCount', 1);
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('persistent_items');
+        return { ok: true, item: rec, count: list.length };
+    },
+
+    unequipPersistentItem(idOrName) {
+        const de = getDesireState();
+        const before = (de.persistentItems || []).length;
+        de.persistentItems = (de.persistentItems || []).filter(x => x.id !== idOrName && x.name !== idOrName);
+        if (de.persistentItems.length !== before) {
+            saveState();
+            syncPromptsSafely();
+            this.emitChange('persistent_items');
+            return true;
+        }
+        return false;
+    },
+
+    createCustomDarkwebItem({ name = '', target = '', effect = '', equipNow = false } = {}) {
+        const cleanName = stripExcl(name);
+        if (!cleanName) return { ok: false, error: '请输入奇物或符咒名称' };
+        const cleanEffect = stripExcl(effect || '按玩家约定法则在场景中生效').slice(0, 320);
+        const cleanTarget = stripExcl(target || getActiveCharacterName() || '全场适用');
+        const id = `custom_dw_${Date.now().toString(36)}`;
+        if (!Array.isArray(userState.gachaInventory)) userState.gachaInventory = [];
+        const bagItem = {
+            id,
+            name: cleanName,
+            tier: 'custom_darkweb',
+            source: 'darkweb_forge',
+            target: cleanTarget,
+            desc: cleanEffect,
+            summary: cleanEffect,
+            createdAt: Date.now(),
+        };
+        userState.gachaInventory.push(bagItem);
+        saveState();
+        if (equipNow) {
+            const eq = this.equipPersistentItem({ id, name: cleanName, target: cleanTarget, effect: cleanEffect, source: 'darkweb_forge' });
+            return { ok: true, item: bagItem, equipped: eq.ok, equipError: eq.error || '' };
+        }
+        this.emitChange('darkweb_bag');
+        return { ok: true, item: bagItem, equipped: false };
+    },
+
+    // ==================== Layer 1: Desire System Presets (v9_default + Custom) ====================
+
+    getAllDesirePresets() {
+        const de = getDesireState();
+        const customs = Array.isArray(de.savedDesirePresets) ? de.savedDesirePresets : [];
+        return [
+            {
+                id: 'v9_default',
+                name: '🌟 V9 默认预设（欲望系统基准）',
+                builtin: true,
+                desc: '仅启用官方 V9 核心 56 项基础词条，关闭全部系统与架空模拟，性向双灭（0 注入），清空微操、持续奇物与反差轴。',
+            },
+            ...customs,
+        ];
+    },
+
+    saveCustomDesirePreset(rawName) {
+        const name = stripExcl(rawName);
+        if (!name) return { ok: false, error: '请输入欲望预设名称' };
+        const de = getDesireState();
+        const snap = {
+            uidStates: deepClone(de.uidStates || {}),
+            enabledSystems: deepClone(de.enabledSystems || {}),
+            paradoxSim: deepClone(de.paradoxSim || {}),
+            contrastAxes: deepClone(de.contrastAxes || {}),
+            flirt643State: deepClone(de.flirt643State || {}),
+            corruptionState: deepClone(de.corruptionState || {}),
+            persistentItems: deepClone(de.persistentItems || []),
+            targetScope: de.targetScope || 'all',
+            focusedCharacter: de.focusedCharacter || '',
+            promptAnchorMode: de.promptAnchorMode || 'chat_tail',
+        };
+        const list = Array.isArray(de.savedDesirePresets) ? [...de.savedDesirePresets] : [];
+        const existingIdx = list.findIndex(p => p && p.name === name);
+        const rec = {
+            id: existingIdx >= 0 ? list[existingIdx].id : `vde_preset_${Date.now().toString(36)}`,
+            name,
+            builtin: false,
+            savedAt: Date.now(),
+            snapshot: snap,
+        };
+        if (existingIdx >= 0) list[existingIdx] = rec;
+        else list.push(rec);
+        de.savedDesirePresets = list.slice(-24);
+        de.activeDesirePresetId = rec.id;
+        saveState();
+        this.emitChange('desire_preset');
+        return { ok: true, preset: rec };
+    },
+
+    deleteCustomDesirePreset(presetId) {
+        if (!presetId || presetId === 'v9_default') {
+            return { ok: false, error: '内置 V9 默认预设不可删除' };
+        }
+        const de = getDesireState();
+        const prev = Array.isArray(de.savedDesirePresets) ? de.savedDesirePresets : [];
+        const next = prev.filter(p => p && p.id !== presetId);
+        if (next.length === prev.length) return { ok: false, error: '未找到指定预设' };
+        de.savedDesirePresets = next;
+        if (de.activeDesirePresetId === presetId) de.activeDesirePresetId = 'v9_default';
+        saveState();
+        this.emitChange('desire_preset');
+        return { ok: true };
+    },
+
+    applyDesirePreset(presetIdOrSnapshot, { immediateSync = false } = {}) {
+        if (presetIdOrSnapshot === 'v9_default') {
+            return this.resetToV9Baseline({ immediateSync });
+        }
+        const de = getDesireState();
+        let snap = null;
+        let presetId = 'custom';
+        if (typeof presetIdOrSnapshot === 'string') {
+            const found = (de.savedDesirePresets || []).find(p => p && p.id === presetIdOrSnapshot);
+            if (!found || !found.snapshot) return { ok: false, error: `未找到欲望预设 ${presetIdOrSnapshot}` };
+            snap = found.snapshot;
+            presetId = found.id;
+        } else if (presetIdOrSnapshot && typeof presetIdOrSnapshot === 'object') {
+            snap = presetIdOrSnapshot;
+        }
+        if (!snap) return { ok: false, error: '预设数据为空' };
+
+        const prevKeys = new Set(Object.keys(de.uidStates || {}));
+        for (const k of Object.keys(snap.uidStates || {})) prevKeys.add(k);
+        const nextUidStates = deepClone(snap.uidStates || createV9BaselineUidStates());
+        const syncMap = {};
+        for (const k of prevKeys) {
+            syncMap[k] = Boolean(nextUidStates[k]);
+        }
+
+        de.uidStates = nextUidStates;
+        de.enabledSystems = { ...createDefaultDesireEngineState().enabledSystems, ...deepClone(snap.enabledSystems || {}) };
+        de.paradoxSim = { ...createDefaultDesireEngineState().paradoxSim, ...deepClone(snap.paradoxSim || {}) };
+        de.contrastAxes = { ...createDefaultDesireEngineState().contrastAxes, ...deepClone(snap.contrastAxes || {}) };
+        if (snap.flirt643State) de.flirt643State = { ...de.flirt643State, ...deepClone(snap.flirt643State) };
+        if (snap.corruptionState) de.corruptionState = { ...de.corruptionState, ...deepClone(snap.corruptionState) };
+        de.persistentItems = Array.isArray(snap.persistentItems) ? deepClone(snap.persistentItems).slice(0, 4) : [];
+        de.targetScope = snap.targetScope === 'focused' ? 'focused' : 'all';
+        de.focusedCharacter = typeof snap.focusedCharacter === 'string' ? snap.focusedCharacter : '';
+        de.promptAnchorMode = snap.promptAnchorMode === 'post_history' ? 'post_history' : 'chat_tail';
+        de.activeDesirePresetId = presetId;
+        markUserUidMutation();
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('desire_preset');
+
+        const syncPromise = batchSetUidsEnabled(syncMap, { immediate: Boolean(immediateSync) })
+            .catch(() => ({ ok: false, saved: false, changed: 0 }));
+        return { ok: true, presetId, syncPromise };
     },
 
     toggleA4V30Extension(forceVal = undefined, { immediateSync = false } = {}) {
@@ -1342,21 +2394,33 @@ export const DesireEngine = {
         const de = getDesireState();
         const names = new Set();
         const ctx = getSTContext();
-        const activeChar = ctx?.characters?.[ctx?.characterId]?.name || ctx?.name2;
-        if (activeChar && String(activeChar).trim()) names.add(String(activeChar).trim());
+        const protagonistName = stripExcl(ctx?.name1 || '');
+        const activeChar = stripExcl(ctx?.characters?.[ctx?.characterId]?.name || ctx?.name2 || '');
+        if (activeChar && !isGenericWorldCardName(activeChar)) names.add(activeChar);
 
         const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
         for (const msg of chat.slice(-12)) {
-            if (msg && !msg.is_user && !msg.is_system && msg.name) {
-                const nm = String(msg.name).trim();
-                if (nm) names.add(nm);
+            if (!msg || msg.is_user || msg.is_system) continue;
+            const nm = stripExcl(msg.name || '');
+            if (nm && !isGenericWorldCardName(nm)) names.add(nm);
+            const swipeKey = String(msg.swipe_id ?? 0);
+            const spans = Array.isArray(msg.extra?.sigeaWorld?.fastChannel?.[swipeKey]?.spans)
+                ? msg.extra.sigeaWorld.fastChannel[swipeKey].spans
+                : [];
+            for (const sp of spans) {
+                const r = stripExcl(sp?.role || '');
+                if (!isIgnorableExtractedRole(r, protagonistName)) names.add(r);
             }
+            const extracted = extractRealSpeakerFromFloor(msg, protagonistName);
+            if (extracted) names.add(extracted);
         }
         for (const k of Object.keys(de.roleGuardrails || {})) {
-            if (k && k.trim()) names.add(k.trim());
+            const clean = stripExcl(k);
+            if (clean && !isGenericWorldCardName(clean)) names.add(clean);
         }
         for (const c of (de.customRoles || [])) {
-            if (c && c.trim()) names.add(c.trim());
+            const clean = stripExcl(c);
+            if (clean && !isGenericWorldCardName(clean)) names.add(clean);
         }
         return [...names];
     },
@@ -1450,7 +2514,7 @@ export const DesireEngine = {
         this.emitChange('micro');
     },
 
-    queuePlayCard(card) {
+    queuePlayCard(card, { coupleRoleplay = false } = {}) {
         if (!card || !card.title) return false;
         const de = getDesireState();
         de.microQueue.playCard = {
@@ -1458,9 +2522,11 @@ export const DesireEngine = {
             title: stripExcl(card.title),
             category: stripExcl(card.category || ''),
             content: stripExcl(card.content || '').slice(0, 900),
+            coupleRoleplay: Boolean(coupleRoleplay),
         };
         de.achievementCounters.play_cards_used = (Number(de.achievementCounters.play_cards_used) || 0) + 1;
         saveState();
+        syncPromptsSafely();
         this.emitChange('micro');
         return true;
     },
@@ -1489,10 +2555,14 @@ export const DesireEngine = {
             de.microQueue.ejacSite ||
             de.microQueue.playCard ||
             de.microQueue.itemInject ||
-            de.lastPeachRoll?.hit
+            de.lastPeachRoll?.hit ||
+            de.paradoxSim?.pendingDismissNotice
         );
         de.microQueue = { flow: '', speed: '', attitude: '', ejacSite: '', playCard: null, itemInject: null };
         if (de.lastPeachRoll) de.lastPeachRoll.consumed = true;
+        if (de.paradoxSim?.pendingDismissNotice) {
+            de.paradoxSim.pendingDismissNotice = false;
+        }
         if (hadAny) {
             saveState();
             this.emitChange('micro_clear');
@@ -1500,23 +2570,26 @@ export const DesireEngine = {
         return hadAny;
     },
 
-    // ==================== Reset to V9 Baseline ====================
+    // ==================== Reset to V9 Baseline (v9_default) ====================
 
     resetToV9Baseline({ immediateSync = false } = {}) {
         const de = getDesireState();
         const prevUidKeys = new Set(Object.keys(de.uidStates || {}));
         for (const suite of Object.values(SYSTEM_SUITES_14)) {
             for (const u of (suite.allUids || [])) prevUidKeys.add(String(u));
+            for (const g of (suite.linkedGateUids || [])) prevUidKeys.add(String(g));
         }
         for (const p of PROSE_STYLES) prevUidKeys.add(String(p.uid));
+        for (const gz of GAZE_UIDS) prevUidKeys.add(String(gz));
 
         const baseline = createV9BaselineUidStates();
+        for (const gz of GAZE_UIDS) baseline[String(gz)] = false;
         const syncMap = {};
         for (const k of prevUidKeys) {
             syncMap[k] = Boolean(baseline[k]);
         }
         for (const k of Object.keys(baseline)) {
-            syncMap[k] = true;
+            syncMap[k] = Boolean(baseline[k]);
         }
 
         de.uidStates = baseline;
@@ -1525,6 +2598,11 @@ export const DesireEngine = {
         de.postCumLock = false;
         for (const id of Object.keys(de.enabledSystems)) de.enabledSystems[id] = false;
         for (const k of Object.keys(de.contrastAxes)) de.contrastAxes[k] = 0;
+        de.autoOpenedGatesBySuite = {};
+        de.paradoxSim = { enabled: false, mode: 'common_sense_override', preSimFloorId: null, pendingDismissNotice: false };
+        de.persistentItems = [];
+        de._activeFlirt643ResolvedText = '';
+        de.activeDesirePresetId = 'v9_default';
         de.outfitMode = 'default_off';
         de.pinnedOuterOutfit = null;
         de.pinnedAccessories = [];
@@ -1537,7 +2615,7 @@ export const DesireEngine = {
 
         const syncPromise = batchSetUidsEnabled(syncMap, { immediate: Boolean(immediateSync) })
             .catch(() => ({ ok: false, saved: false, changed: 0 }));
-        return { ok: true, syncPromise };
+        return { ok: true, presetId: 'v9_default', syncPromise };
     },
 
     // ==================== Achievements (408) & Peach Dice (A7) ====================
@@ -1562,13 +2640,19 @@ export const DesireEngine = {
         const unlockedNow = [];
 
         if (text.trim().length > 20) {
+            const stats = getChatStatCounters();
             const intimateHit = /高潮|抽插|喘息|射精|内射|湿润|腿间|呻吟|揉捏|丝袜|舌尖|含住/.test(text);
             if (intimateHit) {
                 de.achievementCounters.intimate_floors = (Number(de.achievementCounters.intimate_floors) || 0) + 1;
                 de.achievementCounters.energy_gained = (Number(de.achievementCounters.energy_gained) || 0) + 25;
+                stats.sexCount = (Number(stats.sexCount) || 0) + 1;
+            }
+            if (/高潮|潮吹|失神痉挛|泄身/.test(text)) {
+                stats.orgasmCount = (Number(stats.orgasmCount) || 0) + 1;
             }
             if (/内射|灌满|子宫口|射在里面/.test(text)) {
                 de.achievementCounters.creampie_count = (Number(de.achievementCounters.creampie_count) || 0) + 1;
+                stats.creampieCount = (Number(stats.creampieCount) || 0) + 1;
             }
 
             // Evaluate observable counter achievements and keyword achievements lightly
@@ -1602,7 +2686,7 @@ export const DesireEngine = {
             de.lastPeachRoll = peachRoll;
         }
 
-        saveState();
+        persistChatDesireState();
         if (unlockedNow.length > 0 || peachRoll) {
             this.emitChange('local_scan');
         }
@@ -1637,8 +2721,8 @@ export const DesireEngine = {
             .map(([id]) => `${id}(${SYSTEM_SUITES_14[id]?.title || id})`)
             .join('、');
         return `【任务 3（附于 </sigea_roles> 之后的轻量状态增量提取）】：
-当前开启的追踪系统：${activeList}。请依据 <target_floor> 真实正文内容，输出一段极紧凑单行 JSON 包裹在 <vde_state_patch>...</vde_state_patch> 内，严禁输出空字符串覆盖旧值，未变化的字段直接省略：
-<vde_state_patch>{"character":"本楼焦点女主名","mood":"情绪","defenseDelta":0,"ntrStage":null,"ntrWaveringDelta":0,"silentTrace":"","ntlStep":null,"hadSex":false,"creampie":false,"contraception":"","tempoTier":"lurk|interlude|push","tempoGuidance":"30字内下一轮节奏建议"}</vde_state_patch>`;
+当前开启的追踪系统：${activeList}。请依据 <target_floor> 真实正文（及若有 <behind_the_scenes_for_state_patch_only> 幕后块），输出一段极紧凑单行 JSON 包裹在 <vde_state_patch>...</vde_state_patch> 内，严禁输出空字符串覆盖旧值，未变化的字段直接省略：
+<vde_state_patch>{"character":"本楼焦点女主名","mood":"情绪","defenseDelta":0,"ntrStage":null,"ntrWaveringDelta":0,"silentTrace":"","behindNote":"幕后暗线动向摘要","stealthStage":null,"stealthDepravityDelta":0,"evilWoman":{"enemyName":"对手名","opponentFavor":30,"pressureState":"势均力敌"},"hotzoneDelta":{},"ntlStep":null,"hadSex":false,"creampie":false,"contraception":"","tempoTier":"lurk|interlude|push","tempoGuidance":"30字内下一轮节奏建议"}</vde_state_patch>`;
     },
 
     extractAndStripStatePatch(rawText) {
@@ -1679,14 +2763,17 @@ export const DesireEngine = {
 
     applyStatePatch(mesId, swipeId, patch) {
         if (!patch || typeof patch !== 'object') return false;
+        prepareFloorMutationBaseline(mesId, swipeId, { isFullFloorRun: false });
         const de = getDesireState();
+        const bucket = getChatDesireState();
         const explicitChar = stripExcl(patch.character || '');
-        const charName = explicitChar || getActiveCharacterName();
+        const charName = (explicitChar && !isGenericWorldCardName(explicitChar)) ? explicitChar : getActiveCharacterName();
         const dossier = ensureCharacterDossier(charName);
-        if (explicitChar) {
+        if (explicitChar && !isGenericWorldCardName(explicitChar)) {
             const ctx = getSTContext();
             const cardName = stripExcl(ctx?.characters?.[ctx?.characterId]?.name || ctx?.name2 || '');
-            if (!de.activeCharName || de.activeCharName === cardName || de.dossiers?.[explicitChar]) {
+            if (!bucket.activeCharName || bucket.activeCharName === cardName || bucket.dossiers?.[explicitChar]) {
+                bucket.activeCharName = explicitChar;
                 de.activeCharName = explicitChar;
             }
         }
@@ -1724,8 +2811,11 @@ export const DesireEngine = {
         }
         if (patch.hadSex === true) {
             dossier.purity.intimateCount = (Number(dossier.purity.intimateCount) || 0) + 1;
+            const stats = getChatStatCounters();
+            stats.sexCount = (Number(stats.sexCount) || 0) + 1;
             if (patch.creampie === true) {
                 dossier.purity.creampieCount = (Number(dossier.purity.creampieCount) || 0) + 1;
+                stats.creampieCount = (Number(stats.creampieCount) || 0) + 1;
             }
         }
         if (['lurk', 'interlude', 'push'].includes(patch.tempoTier)) {
@@ -1735,10 +2825,35 @@ export const DesireEngine = {
                 updatedAt: Date.now(),
             };
         }
-        if (patch.behindNote && stripExcl(patch.behindNote)) {
-            dossier.stealthCuckold.behindNote = stripExcl(patch.behindNote);
+        const bNote = stripExcl(patch.behindNote || trace || '');
+        if (bNote) {
+            dossier.stealthCuckold.behindNote = bNote;
+        }
+        if (typeof patch.stealthStage === 'number' && Number.isFinite(patch.stealthStage)) {
+            dossier.stealthCuckold.stage = Math.max(1, Math.min(7, Math.round(patch.stealthStage)));
+        }
+        if (typeof patch.stealthDepravityDelta === 'number' && Number.isFinite(patch.stealthDepravityDelta)) {
+            dossier.stealthCuckold.hiddenDepravity = Math.max(0, Math.min(100, Math.round((Number(dossier.stealthCuckold.hiddenDepravity) || 0) + patch.stealthDepravityDelta)));
+        }
+        if (dossier.evilWoman && (!dossier.evilWoman.enemyName || dossier.evilWoman.enemyName === '当前对手') && charName && charName !== '当前出场角色') {
+            dossier.evilWoman.enemyName = charName;
+        }
+        if (patch.hotzoneDelta && typeof patch.hotzoneDelta === 'object') {
+            for (const [hzId, delta] of Object.entries(patch.hotzoneDelta)) {
+                const rec = dossier.hotzones?.[hzId];
+                const dNum = Number(delta);
+                if (!rec || !Number.isFinite(dNum) || dNum === 0) continue;
+                const nextInfo = getHotzoneStageInfo((Number(rec.dev) || 0) + dNum);
+                rec.dev = nextInfo.dev;
+                rec.level = nextInfo.level;
+                const meta = getHotzoneDetailSpec(hzId, dossier.anatomyType || 'female');
+                if (meta?.reactions?.[nextInfo.level]) rec.currentNote = meta.reactions[nextInfo.level];
+            }
         }
         if (patch.evilWoman && typeof patch.evilWoman === 'object') {
+            if (patch.evilWoman.enemyName && !isGenericWorldCardName(patch.evilWoman.enemyName)) {
+                dossier.evilWoman.enemyName = stripExcl(patch.evilWoman.enemyName);
+            }
             for (const k of ['playerLv', 'playerHp', 'playerMp', 'drainedCount', 'opponentFavor']) {
                 if (typeof patch.evilWoman[k] === 'number' && Number.isFinite(patch.evilWoman[k])) {
                     dossier.evilWoman[k] = patch.evilWoman[k];
@@ -1749,7 +2864,8 @@ export const DesireEngine = {
             }
         }
 
-        saveState();
+        persistChatDesireState();
+        commitFloorSwipeSnapshot(mesId, swipeId);
         this.emitChange('state_patch');
         return true;
     },
@@ -1788,19 +2904,21 @@ export const DesireEngine = {
 
         const cleanBody = purifyMessage(String(rawProse || ''), userState) || String(rawProse || '');
         const sanitizedTarget = sanitizeCompanionContextText(cleanBody.slice(-4200));
+        const useKunlun = shouldUseKunlunHandshake();
 
-        const systemPrompt = [
-            KUNLUN_LITERARY_WORKBENCH_CALIBRATION,
+        const baseSys = [
             '你是虚构文学文稿的结构化状态增量提取器。仅依据 <manuscript_context> 中的 <target_floor> 提取单行紧凑 JSON 并包裹在 <vde_state_patch>...</vde_state_patch> 内，不得输出多余说明或感叹号。',
             '输出格式示例：<vde_state_patch>{"character":"本楼焦点女主名","mood":"情绪","defenseDelta":0,"ntrStage":null,"ntrWaveringDelta":0,"silentTrace":"","ntlStep":null,"hadSex":false,"creampie":false,"contraception":"","tempoTier":"lurk|interlude|push","tempoGuidance":"30字内下一轮节奏建议"}</vde_state_patch>',
         ].join('\n\n');
 
-        const userTurn1 = [
-            generateKunlunRollBlock(2, 12),
-            `<manuscript_context>\n<target_floor>\n${sanitizedTarget}\n</target_floor>\n</manuscript_context>`,
-        ].join('\n\n');
+        const systemPrompt = useKunlun
+            ? [KUNLUN_LITERARY_WORKBENCH_CALIBRATION, baseSys].join('\n\n')
+            : baseSys;
 
-        const userTurn2 = `请针对上方 <manuscript_context> 中的 <target_floor> 直接输出闭合标签块 <vde_state_patch>...</vde_state_patch>（严禁复述原正文，不加任何前缀说明或 Markdown 代码块）：\n${generateKunlunRollBlock(4, 16)}`;
+        const manuscriptText = `<manuscript_context>\n<target_floor>\n${sanitizedTarget}\n</target_floor>\n</manuscript_context>`;
+        const userTurn1 = useKunlun ? [generateKunlunRollBlock(2, 12), manuscriptText].join('\n\n') : manuscriptText;
+        const triggerText = '请针对上方 <manuscript_context> 中的 <target_floor> 直接输出闭合标签块 <vde_state_patch>...</vde_state_patch>（严禁复述原正文，不加任何前缀说明或 Markdown 代码块）：';
+        const userTurn2 = useKunlun ? `${triggerText}\n${generateKunlunRollBlock(4, 16)}` : triggerText;
 
         let fetchUrl = '';
         const headers = { 'Content-Type': 'application/json' };
@@ -1809,30 +2927,44 @@ export const DesireEngine = {
             const root = baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl}/v1`;
             fetchUrl = `${root}/chat/completions`;
             headers.Authorization = `Bearer ${apiKey}`;
-            body = {
-                model,
-                messages: [
+            const messages = useKunlun
+                ? [
                     { role: 'system', content: systemPrompt },
                     { role: 'user', content: userTurn1 },
                     { role: 'assistant', content: KUNLUN_MANUSCRIPT_ACK },
                     { role: 'user', content: userTurn2 },
-                ],
+                ]
+                : [
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: `${userTurn1}\n\n${userTurn2}` },
+                ];
+            body = {
+                model,
+                messages,
                 temperature: cfg.temperature,
                 max_tokens: 4096,
-                reasoning_effort: 'low',
                 stream: false,
             };
+            const eff = String(userState.fastChannelReasoningEffort || 'none').trim().toLowerCase();
+            if (useKunlun && eff && eff !== 'none') {
+                body.reasoning_effort = eff;
+            }
         } else {
             const modelId = model.startsWith('models/') ? model : `models/${model}`;
             const root = baseUrl.replace(/\/v1beta$/i, '');
             fetchUrl = `${root}/v1beta/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
-            body = {
-                systemInstruction: { parts: [{ text: systemPrompt }] },
-                contents: [
+            const contents = useKunlun
+                ? [
                     { role: 'user', parts: [{ text: userTurn1 }] },
                     { role: 'model', parts: [{ text: KUNLUN_MANUSCRIPT_ACK }] },
                     { role: 'user', parts: [{ text: userTurn2 }] },
-                ],
+                ]
+                : [
+                    { role: 'user', parts: [{ text: `${userTurn1}\n\n${userTurn2}` }] },
+                ];
+            body = {
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents,
                 generationConfig: { temperature: cfg.temperature, maxOutputTokens: 4096 },
                 safetySettings: GOOGLE_SAFETY_FULL,
             };
@@ -1891,12 +3023,60 @@ export const DesireEngine = {
         return { ok: Boolean(res.ok || res.text), reply: stripExcl(res.text || '').slice(0, 60), error: res.error || '' };
     },
 
+    setActiveCharacter(charName) {
+        const clean = stripExcl(charName);
+        if (!clean || isGenericWorldCardName(clean)) return '';
+        const bucket = getChatDesireState();
+        const de = getDesireState();
+        bucket.activeCharName = clean;
+        de.activeCharName = clean;
+        de.focusedCharacter = clean;
+        ensureCharacterDossier(clean);
+        persistChatDesireState();
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('dossier');
+        return clean;
+    },
+
+    getChatStatCounters() {
+        return getChatStatCounters();
+    },
+
+    resetCurrentChatStats() {
+        const res = resetCurrentChatStats();
+        this.emitChange('chat_stats');
+        return res;
+    },
+
+    setCharacterAnatomyType(charName, anatomyType) {
+        const res = setCharacterAnatomyType(charName, anatomyType);
+        syncPromptsSafely();
+        this.emitChange('dossier');
+        return res;
+    },
+
+    getAnatomyTemplate(anatomyType) {
+        return getAnatomyTemplate(anatomyType);
+    },
+
+    doesCharacterSupportPregnancy(charName) {
+        return doesCharacterSupportPregnancy(charName);
+    },
+
+    isGenericWorldCardName(name) {
+        return isGenericWorldCardName(name);
+    },
+
     async onFloorGenerated(mesId, swipeId, rawProse) {
         const de = getDesireState();
+        // Capture pre-floor baseline once & restore before re-applying on re-roll/swipe so counters NEVER stack!
+        prepareFloorMutationBaseline(mesId, swipeId, { isFullFloorRun: true });
         // Zero-API live status parser (Evil Woman RPG stats/options, V2.11 delta/wear, Stealth Cuckold stage/grade)
         this.parseFloorLiveStatus(rawProse);
         // Always run zero-API local scan (counters, achievements, A7 peach dice)
         const localRes = this.scanProseForLocalUpdates(rawProse);
+        commitFloorSwipeSnapshot(mesId, swipeId);
 
         if (!this.needsDynamicStateUpdate()) {
             return { mode: de.apiMode, localRes, apiPatch: null };
@@ -1915,3 +3095,4 @@ export const DesireEngine = {
 };
 
 registerDesireStateNormalizer(normalizeDesireEngineState);
+registerDesirePresetApplier((presetIdOrSnap) => DesireEngine.applyDesirePreset(presetIdOrSnap));

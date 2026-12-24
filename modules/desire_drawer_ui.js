@@ -1,5 +1,5 @@
-// modules/desire_drawer_ui.js — Void Core 4th Pill [🦋 引擎] Isomorphic In-Flow Drawer Renderer
-// Shares the unified DesireWorkspace component (hostMode='dock') with floating panel #page-desire
+// modules/desire_drawer_ui.js — Bottom Dock 4th Pill [🦋 欲望] Isomorphic In-Flow Drawer Renderer
+// Shares the unified 7-tab DesireWorkspace component (hostMode='dock') with floating panel #page-desire
 
 import {
     DesireWorkspace,

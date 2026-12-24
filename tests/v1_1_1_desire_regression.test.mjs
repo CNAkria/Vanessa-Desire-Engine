@@ -1,4 +1,4 @@
-// tests/v1_1_1_desire_regression.test.mjs — Comprehensive regression suite for Vanessa Desire Engine v1.1.2
+// tests/v1_1_1_desire_regression.test.mjs — Comprehensive regression suite for Vanessa Desire Engine v1.2.0
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -204,6 +204,7 @@ const x15Mod = await import('../modules/desire_data/x15_and_gacha_data.js');
 const wbBridgeMod = await import('../modules/desire_worldbook_bridge.js');
 const engineMod = await import('../modules/desire_engine.js');
 const composerMod = await import('../modules/desire_prompt_composer.js');
+const workspaceMod = await import('../modules/desire_workspace_ui.js');
 const drawerMod = await import('../modules/desire_drawer_ui.js');
 const modalMod = await import('../modules/desire_master_modal.js');
 const dockMod = await import('../modules/option_dock.js');
@@ -225,7 +226,7 @@ async function runGate(idx, title, fn) {
     }
 }
 
-console.log('=== Vanessa Desire Engine v1.1.2 Comprehensive Regression Suite ===');
+console.log('=== Vanessa Desire Engine v1.2.0 Comprehensive Regression Suite ===');
 
 // Gate 01: Full JS syntax check
 await runGate(1, '全仓所有 .js 文件 node --check 语法零报错校验', () => {
@@ -252,12 +253,20 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         'README.md',
         'index.js',
         'settings.html',
+        'modules/config.js',
+        'modules/storage.js',
+        'modules/persona.js',
+        'modules/palette_registry.js',
+        'modules/fast_channel.js',
+        'modules/option_dock.js',
+        'modules/events.js',
         'modules/desire_worldbook_bridge.js',
         'modules/desire_engine.js',
         'modules/desire_prompt_composer.js',
         'modules/desire_workspace_ui.js',
         'modules/desire_drawer_ui.js',
         'modules/desire_master_modal.js',
+        'tests/v1_2_0_universal_and_presets.test.mjs',
     ];
     const ageTerms = ['成年', '18+', '十八周岁'];
     const slangTerms = ['魔龙', '白水', '隐龙', '性典', '凝嘤嘤', 'Discord'];
@@ -273,8 +282,8 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.1.2');
-    assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎 (Sigea伴生全量版)');
+    assert.equal(manifest.version, '1.2.0');
+    assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
 
@@ -302,41 +311,53 @@ await runGate(3, '存储键隔离 vanessa_desire_engine 与首次启动只读深
     assert.equal(JSON.stringify(stContext.extensionSettings.sigea_world), beforeLegacySnap, 'Legacy extensionSettings.sigea_world MUST remain 100% unmodified');
 });
 
-// Gate 04: Void Core 4-capsule registration + isomorphic dock drawer + multi-card auto-collapse + 6 sub-tabs
-await runGate(4, '虚空核心 4 胶囊 (选项/着色/数据/引擎)、同构内嵌面板、10系统快切与多卡防长屏折叠', async () => {
+// Gate 04: Bottom dock 4-capsule registration + unified 7 sub-tabs + standalone achievements/worldbook + multi-card auto-collapse
+await runGate(4, '底栏 4 胶囊 (选项/着色/数据/欲望)、双端同序 7 子栏、独立成就/词库与多卡防长屏折叠', async () => {
     indexMod.registerVanessaVoidCoreTab();
     assert.deepEqual(dockMod.VOID_CORE_TABS.map(t => t.id), ['choices', 'colorizer', 'database', 'desire']);
     const desireTab = dockMod.VOID_CORE_TABS.find(t => t.id === 'desire');
-    assert.equal(desireTab.label, '引擎');
+    assert.equal(desireTab.label, '欲望');
+
+    const expected7 = ['control', 'style', 'systems', 'simulation', 'status', 'darkweb', 'quick'];
+    assert.deepEqual(workspaceMod.VDE_ENGINE_TABS.map(t => t.id), expected7, 'Panel engine sub-tabs must match exact v1.2.0 7-tab order');
+    assert.deepEqual(workspaceMod.VDE_DOCK_TABS.map(t => t.id), expected7, 'Dock sub-tabs must match exact v1.2.0 7-tab order');
 
     const cssText = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
     assert.ok(cssText.includes('.sw-void-core-dock[data-tab-count="4"] .sw-vc-lbl-extra'), 'style.css must hide extra db char at 4 tabs on mobile');
     assert.ok(cssText.includes('.vde-toy-drawer'), 'style.css must define .vde-toy-drawer');
-    assert.ok(cssText.includes('.vde-seal-stamp'), 'style.css must define EvilFall .vde-seal-stamp');
+    assert.ok(cssText.includes('.vde-spoiler-mask'), 'style.css must define anti-spoiler .vde-spoiler-mask');
 
     // Enable 3 statusbar systems to verify multi-card auto-collapse (1st status card open, 2nd & 3rd collapsed)
     const de = engineMod.getDesireState();
     de.enabledSystems.A1_evil_woman = true;
     de.enabledSystems.A5_fertility_cycle = true;
-    de.enabledSystems.A6_purity_achievements = true;
+    de.enabledSystems.A8_corruption_7stage = true;
     de.uiState.drawerTab = 'status';
     de.uiState.expandedCards = {};
 
     const pane = drawerMod.renderDesireDrawerPane({ showToast() {}, dock: dockMod.OptionDock });
     assert.ok(pane.innerHTML.includes('data-vde-act="expand-to-panel"'), 'Dock header must include expand-to-panel button');
+    assert.ok(pane.innerHTML.includes('data-vde-act="open-worldbook-page"'), 'Dock header must include worldbook quick button');
     assert.ok(pane.innerHTML.includes('恶女双边 RPG 战斗状态栏'), 'A1 RPG status card must render');
     assert.ok(pane.innerHTML.includes('A5 生理周期与受孕检定卡'), 'A5 fertility status card must render');
-    assert.ok(pane.innerHTML.includes('A6 表里双面身份卡与 408 成就'), 'A6 EvilFall dual card must render');
-    assert.ok(pane.innerHTML.includes('12 热区人体开发度与敏感档案'), '12-hotzone female silhouette card must render');
+    assert.ok(pane.innerHTML.includes('渐进堕落调教阶段锁与六象限矩阵'), 'A8 corruption status card must render');
+    assert.ok(pane.innerHTML.includes('12 热区人体开发度档案'), '12-hotzone silhouette card must render');
+    assert.equal(pane.innerHTML.includes('vde-sys-strip'), false, 'Status tab must remove obsolete STATUS_SYS_STRIP');
     const openStatusCards = (pane.innerHTML.match(/class="vde-stat-card is-open"/g) || []).length;
     assert.equal(openStatusCards, 1, 'When >=2 status cards active, strictly the 1st card defaults open while others collapse');
 
-    // Verify all 6 isomorphic sub-tabs render cleanly in dock mode
-    for (const dtab of ['status', 'quick', 'control', 'style', 'systems', 'worldbook']) {
+    // Verify all 7 isomorphic sub-tabs render cleanly in dock mode
+    for (const dtab of expected7) {
         de.uiState.drawerTab = dtab;
         const p = drawerMod.renderDesireDrawerPane({ showToast() {}, dock: dockMod.OptionDock });
         assert.ok(p.innerHTML.length > 150, `Drawer sub-tab ${dtab} should render non-empty HTML`);
     }
+
+    // Verify standalone Achievements & Worldbook pages render cleanly
+    const achHtml = workspaceMod.renderStandaloneAchievementsHtml();
+    assert.ok(achHtml.includes('408') && achHtml.includes('全局成就进度'), 'Standalone achievements page must render 408 progress');
+    const wbHtml = workspaceMod.renderStandaloneWorldbookHtml();
+    assert.ok(wbHtml.includes('内置主世界书') && wbHtml.includes('15,677'), 'Standalone worldbook page must render 15,677 builtin status');
 });
 
 // Gate 05: 30 System Suites batch toggle, suite.mutexPairs (A1 7 identities & advantage/disadvantage), standaloneSubModes, red-lock, V9 reset
@@ -394,25 +415,25 @@ await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独�
         await engineMod.DesireEngine.toggleUid(9597, true, { immediateSync: true }).syncPromise;
         assert.equal(mockBook.entries['9597'].disable, false, 'B1 sub-switch 9597 should toggle independently');
 
-        // A1 Evil Woman: exact 16 unique core ON, 63 unique total, optional sub-entries remain OFF
+        // A1 Evil Woman: exact 15 unique core ON, 63 unique total, optional sub-entries remain OFF
         const a1On = engineMod.DesireEngine.toggleSystemSuite('A1_evil_woman', true, { immediateSync: true });
         await a1On.syncPromise;
-        assert.equal(new Set(registryMod.SYSTEM_SUITES_14.A1_evil_woman.coreUids).size, 16);
+        assert.equal(new Set(registryMod.SYSTEM_SUITES_14.A1_evil_woman.coreUids).size, 15);
         assert.equal(new Set(registryMod.SYSTEM_SUITES_14.A1_evil_woman.allUids).size, 63);
         assert.equal(mockBook.entries['9503'].disable, false);
         assert.equal(mockBook.entries['9501'].disable, true);
 
-        // NEW: suite.mutexPairs test #1 — A1 7 starter identities single-select mutex (12850 vs 12851)
-        const id1 = engineMod.DesireEngine.toggleUid(12850, true, { immediateSync: true });
+        // suite.mutexPairs test #1 — A1 7 starter identities single-select mutex (re-indexed 14003 vs 14004)
+        const id1 = engineMod.DesireEngine.toggleUid(14003, true, { immediateSync: true });
         await id1.syncPromise;
-        assert.equal(engineMod.DesireEngine.isUidEnabled(12850), true);
-        assert.equal(mockBook.entries['12850'].disable, false);
-        const id2 = engineMod.DesireEngine.toggleUid(12851, true, { immediateSync: true });
+        assert.equal(engineMod.DesireEngine.isUidEnabled(14003), true);
+        assert.equal(mockBook.entries['14003'].disable, false);
+        const id2 = engineMod.DesireEngine.toggleUid(14004, true, { immediateSync: true });
         await id2.syncPromise;
-        assert.equal(engineMod.DesireEngine.isUidEnabled(12851), true);
-        assert.equal(engineMod.DesireEngine.isUidEnabled(12850), false, 'Enabling identity 12851 MUST auto-disable mutex identity 12850');
-        assert.equal(mockBook.entries['12850'].disable, true);
-        assert.equal(mockBook.entries['12851'].disable, false);
+        assert.equal(engineMod.DesireEngine.isUidEnabled(14004), true);
+        assert.equal(engineMod.DesireEngine.isUidEnabled(14003), false, 'Enabling identity 14004 MUST auto-disable mutex identity 14003');
+        assert.equal(mockBook.entries['14003'].disable, true);
+        assert.equal(mockBook.entries['14004'].disable, false);
 
         // NEW: suite.mutexPairs test #2 — A1 advantage/disadvantage mutex (9515 vs 9504)
         await engineMod.DesireEngine.toggleUid(9515, true, { immediateSync: true }).syncPromise;
@@ -440,17 +461,21 @@ await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独�
         assert.equal(unlocked.ok, true);
         assert.equal(mockBook.entries['4074'].disable, false);
 
-        // Isomorphic panel 6 sub-tabs render check (zero 📖 原文 buttons, zero select-wb)
+        // Isomorphic panel sub-tabs render check (zero 原文 buttons, zero select-wb)
         const de = engineMod.getDesireState();
-        for (const tab of ['control', 'style', 'systems']) {
+        for (const tab of ['control', 'style']) {
             const html = modalMod.DesireMasterModal.buildMasterHtml(tab);
             assert.ok(html.includes('vde-left-rail') && html.includes('vde-canvas'), `Panel ${tab} must render left rail + canvas`);
+            assert.equal(html.includes('原文'), false, `Panel ${tab} switch rows must NOT contain 原文 mis-tap button`);
+        }
+        for (const tab of ['systems', 'simulation', 'darkweb']) {
+            const html = modalMod.DesireMasterModal.buildMasterHtml(tab);
             assert.equal(html.includes('原文'), false, `Panel ${tab} switch rows must NOT contain 原文 mis-tap button`);
         }
         const wbHtml = modalMod.DesireMasterModal.buildMasterHtml('worldbook');
         assert.equal(wbHtml.includes('select-wb'), false, 'Built-in 词库 tab must remove manual select-wb dropdown');
         assert.equal(wbHtml.includes('rescan-wb'), false, 'Built-in 词库 tab must remove rescan-wb button');
-        assert.ok(wbHtml.includes('内置主世界书'), 'Built-in 词库 tab must display integrated status card');
+        assert.ok(wbHtml.includes('内置主世界书') && wbHtml.includes('15,677'), 'Built-in 词库 tab must display integrated 15,677 status card');
 
         // V9 baseline reset restores exact 56 enabled UIDs
         const resetRes = engineMod.DesireEngine.resetToV9Baseline({ immediateSync: true });
@@ -531,8 +556,8 @@ await runGate(6, '内置世界书 11×50 分闸词条分页阅读、原地保存
     }
 });
 
-// Gate 07: Lossless Data Counts Verification (408 / 481 / 173 / 630 / 575 / 11x50 / 159 prose / 20-class 111-usage toys / 30 suites)
-await runGate(7, '全量无损纯数据精确条数校验 (159文风/30套件/20类111式玩具/64章调教/408成就/481玩法/173奇物)', () => {
+// Gate 07: Lossless Data Counts Verification (163 prose / 32 suites / 6 extra packs / 20-class 111-usage toys / 408 / 481 / 173 / 630 / 575 / 11x50)
+await runGate(7, '全量无损纯数据精确条数校验 (163文风/32套件/6选项包/20类111式玩具/64章调教/408成就/481玩法/173奇物)', () => {
     assert.equal(achMod.ACHIEVEMENTS_408.length, 408);
     assert.equal(achMod.ACHIEVEMENT_CATEGORIES.length, 9);
     assert.equal(playMod.PLAY_CARDS_481.length, 481);
@@ -544,11 +569,11 @@ await runGate(7, '全量无损纯数据精确条数校验 (159文风/30套件/20
     assert.equal(x15Mod.OUTFIT_MANAGER_575.length, 575);
     assert.equal(registryMod.OUTLET_TREE_11X50.length, 11);
     assert.equal(registryMod.OUTLET_TREE_11X50.reduce((s, x) => s + x.l2.length, 0), 50);
-    assert.equal(registryMod.PROSE_STYLES.length, 159);
+    assert.equal(registryMod.PROSE_STYLES.length, 163);
     assert.equal(registryMod.PROSE_STYLE_FOLDERS.length, 7);
-    assert.ok(Object.keys(registryMod.SYSTEM_SUITES_14).length >= 28);
+    assert.equal(Object.keys(registryMod.SYSTEM_SUITES_14).length, 32);
     assert.equal(registryMod.FLIRT_643_ROUTER_SPEC.modes.length, 16);
-    assert.equal(registryMod.VDE_EXTRA_OPTION_PACKS.length, 3);
+    assert.equal(registryMod.VDE_EXTRA_OPTION_PACKS.length, 6);
     for (const ep of registryMod.VDE_EXTRA_OPTION_PACKS) {
         assert.ok(fcMod.OPTION_PRESET_PACKS.some(p => p.id === ep.id), `OPTION_PRESET_PACKS must include ${ep.id}`);
     }
@@ -646,8 +671,8 @@ await runGate(8, 'API 四选一路由与 FastChannel <vde_state_patch> 顺风车
     }
 });
 
-// Gate 09: Depth-Pinned Prompt Stack, Preset Fusion Locks, C2 Flirt Router, A8 Matrix, Floor Parser & A5 Cycle Math
-await runGate(9, '四层提示词栈、预设容器兼容锁、情话6.4.3路由、七阶双轨锁、楼层解析与 A5 受孕公式', () => {
+// Gate 09: Depth-Pinned Prompt Stack, Dynamic Container Sniffing, C2 Flirt Router, A8 Matrix, Floor Parser & A5 Cycle Math
+await runGate(9, '提示词栈、动态容器嗅探零污染锁、情话6.4.3路由、七阶双轨锁、楼层解析与 A5 受孕公式', () => {
     const de = engineMod.getDesireState();
     de.engineMasterEnabled = true;
     de.roleGuardrails['安琳'] = 'block';
@@ -657,18 +682,26 @@ await runGate(9, '四层提示词栈、预设容器兼容锁、情话6.4.3路由
     de.enabledSystems.A5_fertility_cycle = true;
     de.enabledSystems.C2_flirt_643_router = true;
     de.enabledSystems.A8_corruption_7stage = true;
-    de.stageGate = 'climax';
     de.contrastAxes.ax_01 = 3;
     engineMod.DesireEngine.setMicroField('flow', 'push_nsfw');
     engineMod.DesireEngine.pinOuterOutfit({ title: '暗红真丝晚礼服', content: '露背高开叉' });
 
+    // 9a. Bare Markdown history in auto mode MUST NOT leak </content>
+    storageMod.userState.containerCompatMode = 'auto';
+    stContext.chat[0].mes = '艾薇尔垂眼整理袖口，轻声应答。';
+    const bareRes = composerMod.syncDesirePrompts();
+    assert.equal(bareRes.d0.includes('</content>'), false, 'Bare Markdown history in auto mode must NOT leak </content>');
+    assert.ok(bareRes.d0.includes('保持当前预设原有 Markdown 格式'), 'Bare Markdown auto mode must guide plain Markdown placement');
+
+    // 9b. When recent AI floor uses <content><hidden> container (or kunlun mode), D0 anchors inside container
+    stContext.chat[0].mes = '<content><hidden>艾薇尔垂眼整理袖口。</hidden></content>';
     const { d0, d2 } = composerMod.syncDesirePrompts();
     assert.ok(d0.includes('BLOCK 禁涩隔离令') && d0.includes('安琳'), 'D0 must enforce BLOCK protection');
-    assert.ok(d0.includes('预设容器兼容规约') && d0.includes('</content>'), 'D0 must inject Kunlun <content> compatibility lock');
-    assert.ok(d0.includes('门控推进优先声明'), 'D0 must anchor stageGate priority');
+    assert.ok(d0.includes('预设容器兼容规约') && d0.includes('</content>'), 'D0 must inject container compatibility lock when <content> detected');
+    assert.ok(d0.includes('若原角色卡或当前预设本身规定了专属状态栏'), 'D0 must protect card/preset own status panels');
     assert.ok(d0.includes('暗红真丝晚礼服'), 'D0 must include pinned outer outfit');
     assert.ok(d0.includes('本轮微操'), 'D0 must include single-turn micro directive');
-    assert.ok(d2.includes('多系统防双份折叠块去重锁') && d2.includes('唯一 1 个合并幕后 <details>'), 'D2 must inject anti-duplicate fold lock');
+    assert.ok(d2.includes('多系统防双份折叠块去重锁') && d2.includes('唯一 1 个合并幕后 <details'), 'D2 must inject anti-duplicate fold lock');
     assert.ok(d2.includes('[DT_STYLE:') && d2.includes('[LOCKED_WI_ENTRY_008]'), 'D2 must emit Flirt 6.4.3 router tokens');
     assert.ok(d2.includes('七阶双轨调教阶段锁'), 'D2 must emit A8 corruption stage lock');
     assert.ok(d2.includes('清纯-淫荡') && d2.includes('极致崩塌反差'), 'D2 must synthesize enabled contrast axes');
@@ -726,12 +759,14 @@ await runGate(10, '只读边界校验：原版 Sigea-world 仓库零改动', () 
     assert.equal(swStatus, '', `Sigea-world MUST remain untouched, found:\n${swStatus}`);
 });
 
-// Gate 11: Real-Device K80 Pro 394x853 Polish Assertions (7-tab isomorphic panel, 26px swipe clearance, renamed worldbook score+fingerprint, legacy Sigea-world preemption)
-await runGate(11, '真机 394×853 四项专项收口校验 (7页签同构面板 / 26px翻页避让 / 重命名总库识别 / 旧版零冲突接管)', async () => {
-    // 11a. Isomorphic 7-tab bar with data-target="desire" & no obsolete header popup icon
+// Gate 11: Real-Device K80 Pro 394x853 Polish Assertions (6-tab primary bar + standalone achievements/worldbook, 26px swipe clearance, renamed worldbook score+fingerprint, legacy Sigea-world preemption)
+await runGate(11, '真机 394×853 四项专项收口校验 (6页签一级栏与独立成就词库 / 26px翻页避让 / 重命名总库识别 / 旧版零冲突接管)', async () => {
+    // 11a. 6 two-char primary tabs & standalone pages with no obsolete header popup icon
     const uiSrc = fs.readFileSync(path.join(rootDir, 'modules', 'ui_manager.js'), 'utf8');
     assert.equal(uiSrc.includes('id="vde-panel-desire-btn"'), false, 'Obsolete header popup icon #vde-panel-desire-btn must be removed');
-    assert.ok(uiSrc.includes('data-target="desire"') && uiSrc.includes('id="page-desire"'), 'Panel must mount single-row desire primary tab and #page-desire container');
+    assert.ok(uiSrc.includes('data-target="desire"') && uiSrc.includes('id="page-desire"'), 'Panel must mount desire primary tab and #page-desire container');
+    assert.ok(uiSrc.includes('data-target="achievements"') && uiSrc.includes('id="page-achievements"'), 'Panel must mount standalone achievements tab and #page-achievements');
+    assert.ok(uiSrc.includes('data-target="worldbook"') && uiSrc.includes('id="page-worldbook"'), 'Panel must mount standalone worldbook tab and #page-worldbook');
 
     // 11b. 26px bottom swipe-arrow clearance rule in style.css
     const cssText = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
@@ -852,5 +887,5 @@ await runGate(12, 'Purifier 尾随折叠块救援与机读标签剥离 + 离线�
 });
 
 const failed = results.filter(r => !r.ok);
-console.log(`\n=== Vanessa Desire Engine v1.1.2 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
+console.log(`\n=== Vanessa Desire Engine v1.2.0 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
 if (failed.length > 0) process.exit(1);

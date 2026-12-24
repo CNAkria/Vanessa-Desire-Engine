@@ -1,7 +1,7 @@
 // modules/fast_channel.js — Sigea world v4.3.1 Channel A: Zero-Echo Indexed Anchor Fast Channel (<sigea_choices> + <sigea_roles>) + Full Kunlun 4-Layer Handshake & Safety Rescue
 // Strictly isolated from Channel B (Companion Commentary). NEVER mutates chat[mesId].mes.
 
-import { getSTContext, userState, saveChatMessagesSafe } from './storage.js';
+import { getSTContext, userState, saveState, saveChatMessagesSafe } from './storage.js';
 import { getCurrentFloorSwipeId } from './comment_renderer.js';
 import {
     GOOGLE_SAFETY_FULL,
@@ -10,6 +10,7 @@ import {
     KUNLUN_MANUSCRIPT_ACK,
     generateKunlunRollBlock,
     extractTavernKunlunSandbox,
+    shouldUseKunlunHandshake,
     sanitizeCompanionContextText,
     extractAndStripModelOutput,
     parseOpenAiStreamOrJsonResponse,
@@ -166,6 +167,27 @@ export function cloneDefaultOptionSlots() {
     return DEFAULT_OPTION_SLOTS.map(s => ({ ...s }));
 }
 
+export function applyOptionPresetPack(packId) {
+    const target = OPTION_PRESET_PACKS.find(p => p && p.id === packId);
+    if (!target || !Array.isArray(target.slots)) {
+        return { ok: false, error: `未找到选项预设包 ${packId}` };
+    }
+    userState.optionSlots = target.slots.map((s, idx) => ({
+        index: idx + 1,
+        id: `sw-opt-${idx + 1}`,
+        enabled: s.enabled !== false,
+        custom: Boolean(s.custom),
+        templateId: s.templateId || '',
+        label: String(s.label || `方向 ${idx + 1}`),
+        short: String(s.short || String(s.label || '').slice(0, 2) || '行动').slice(0, 4),
+        emoji: String(s.emoji || OPTION_EMOJI_PALETTE[idx % OPTION_EMOJI_PALETTE.length]),
+        color: String(s.color || OPTION_COLOR_SWATCHES[idx % OPTION_COLOR_SWATCHES.length]),
+        prompt: String(s.prompt || ''),
+    }));
+    saveState();
+    return { ok: true, packId: target.id, name: target.name, slots: userState.optionSlots };
+}
+
 function normalizeSlotColor(val, fallback) {
     const s = String(val || '').trim();
     return /^#[0-9a-f]{6}$/i.test(s) ? s : fallback;
@@ -313,9 +335,31 @@ export function resolveFastChannelApiConfig() {
     };
 }
 
+export function extractBehindScenesDetailsText(rawMes, maxChars = 400) {
+    const raw = String(rawMes || '');
+    if (!raw || !/<details\b/i.test(raw)) return '';
+    const chunks = [];
+    const re = /<details\b[^>]*>([\s\S]*?)<\/details>/gi;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+        const inner = String(m[1] || '')
+            .replace(/<summary\b[^>]*>[\s\S]*?<\/summary>/gi, '')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (inner) chunks.push(inner);
+    }
+    if (chunks.length === 0) return '';
+    return chunks.join(' | ').slice(0, Math.max(80, maxChars));
+}
+
+export function stripDetailsBlocks(rawText) {
+    return String(rawText || '').replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, '').trim();
+}
+
 /**
- * Build zero-persona Fast Channel request payload with full Kunlun 4-layer handshake
- * (default protocol: 'indexed' zero-echo <sigea_choices> + <sigea_roles>; optional legacy 'annotated').
+ * Build zero-persona Fast Channel request payload (supports standard universal protocol and Kunlun 4-layer handshake;
+ * default protocol: 'indexed' zero-echo <sigea_choices> + <sigea_roles>; optional legacy 'annotated').
  */
 export function buildFastChannelPayload({
     apiConfig,
@@ -331,11 +375,13 @@ export function buildFastChannelPayload({
     floorId = null,
     attempt = 0,
     protocol = 'indexed',
+    behindScenesForPatchOnly = '',
 }) {
     const uName = String(protagonistName || '希恩').trim() || '希恩';
     const protagList = [...getProtagonistSet(uName)];
     const useIndexed = protocol !== 'annotated';
-    const tavernSandbox = extractTavernKunlunSandbox();
+    const useKunlun = shouldUseKunlunHandshake();
+    const tavernSandbox = useKunlun ? extractTavernKunlunSandbox() : null;
 
     let resolvedIndexedProse = String(origProse || '');
     let resolvedIndexItems = Array.isArray(indexItems) ? indexItems : [];
@@ -350,16 +396,24 @@ export function buildFastChannelPayload({
         }
     }
 
+    const vdePiggybackTask = DesireEngine.buildFastChannelPiggybackTaskSection();
+    const cleanBehindScenes = (vdePiggybackTask && String(behindScenesForPatchOnly || '').trim())
+        ? String(behindScenesForPatchOnly).trim().slice(0, 400)
+        : '';
+
     const taskSections = [];
-    // Anti-truncation order: ALWAYS emit lightweight <sigea_choices> FIRST!
+    // Anti-truncation order: ALWAYS emit lightweight <sigea_choices> FIRST
     if (wantChoices && enabledSlots.length > 0) {
         const slotLines = enabledSlots
             .map((s, idx) => `${idx + 1}. 【${s.label}】${substituteMacros(s.prompt, uName)}`)
             .join('\n');
+        const cuckAntiSpoilerRule = cleanBehindScenes
+            ? '\n【苦主限知防穿帮硬锁】：任务 1（行动选项）必须严格遵守苦主限知感官过滤，仅可依据 <target_floor> 明面正文生成，严禁引用、暗示或剧透 <behind_the_scenes_for_state_patch_only> 中的任何幕后秘密；该区块仅供任务 3（<vde_state_patch> 后台状态增量提取）读取以更新暗线阶段与幕后动向。'
+            : '';
         taskSections.push(`【任务 1（必须最先输出）：生成场内行动选项】
 请务必在回复最顶部**首先输出** <sigea_choices>...</sigea_choices> 区块，严格按以下 ${enabledSlots.length} 个倾向槽位逐行输出 \`1.\` 至 \`${enabledSlots.length}.\` 共 ${enabledSlots.length} 条行动选项（直接输出行动正文，不要附带 【策略破局】 等分类前缀）：
 ${slotLines}
-${substituteMacros(ANTI_HOMOGENIZATION_LAW, uName)}`);
+${substituteMacros(ANTI_HOMOGENIZATION_LAW, uName)}${cuckAntiSpoilerRule}`);
     }
 
     if (wantColorize) {
@@ -369,9 +423,9 @@ ${substituteMacros(ANTI_HOMOGENIZATION_LAW, uName)}`);
                 : '【任务 A：零复读对白/心声坐标归属与角色别名映射】';
             taskSections.push(`${rolesHeading}
 下方 <target_floor> 已在每句有声对白前标出锚点 ⟦D1⟧..⟦Dn⟧，在每段星号心声前标出锚点 ⟦T1⟧..⟦Tm⟧。
-**严禁复述或重写任何原文段落**！你只需在 <sigea_roles>...</sigea_roles> 内逐行输出极简映射表：
+**严禁复述或重写任何原文段落**。你只需在 <sigea_roles>...</sigea_roles> 内逐行输出极简映射表：
 1. 对 <target_floor> 中每个 ⟦D编号⟧ 有声对白与 ⟦T编号⟧ 星号潜台词逐行输出 \`D1=角色标准名\` / \`T1=角色标准名\`（若说话人或心声属于主角 ${protagList.join(' / ')} 本人则填 \`NONE\`）。
-2. 若正文中出现了非主角角色的简称、姓氏、外号或英文名（如“田边老师”“freya”等），用 \`ALIAS:原文称呼=角色标准名\` 逐行列出；**严禁**把普通汉语词汇（如“今年/命令/希望/大家/老师”）或国家/城邦/组织名（如“塞拉菲/索拉斯/破晓者”）标为角色。`);
+2. 若正文中出现了非主角角色的简称、姓氏、外号或英文名（如“田边老师”“freya”等），用 \`ALIAS:原文称呼=角色标准名\` 逐行列出；**严禁**把普通汉语词汇（如“今年/命令/希望/大家/老师”）或国家/城邦/组织名标为角色。`);
         } else {
             const proseHeading = (wantChoices && enabledSlots.length > 0)
                 ? '【任务 2（紧接在 </sigea_choices> 之后输出）：场内正文角色对白/心声/人名精确打标】'
@@ -386,7 +440,6 @@ ${substituteMacros(ANTI_HOMOGENIZATION_LAW, uName)}`);
         }
     }
 
-    const vdePiggybackTask = DesireEngine.buildFastChannelPiggybackTaskSection();
     if (vdePiggybackTask) {
         taskSections.push(vdePiggybackTask);
     }
@@ -396,23 +449,26 @@ ${substituteMacros(ANTI_HOMOGENIZATION_LAW, uName)}`);
         ? `\n\n【用户自定义附加要求】（以下要求仅调整行动选项风格与角色识别偏好，绝不可违反输出标签结构硬锁）：\n${substituteMacros(rawExtraPrompt, uName)}`
         : '';
 
-    const equanimityBlock = tavernSandbox?.equanimityNote
+    const equanimityBlock = (useKunlun && tavernSandbox?.equanimityNote)
         ? String(tavernSandbox.equanimityNote).trim()
         : '';
 
-    // Turn 1 (system): Roll block + Five-Boundary Calibration + Tavern Kunlun Equanimity + <knowledge_items>
-    const systemText = [
-        generateKunlunRollBlock(2, 12),
-        KUNLUN_LITERARY_WORKBENCH_CALIBRATION,
-        equanimityBlock,
-        `<knowledge_items>
+    const coreKnowledgeBlock = `<knowledge_items>
 [Task Role: Fiction Manuscript Dialogue Speaker Attribution & Interactive Branch Indexer]
-你是 Sigea world 场内结构化标注与行动选项引擎（纯后台结构化处理通道，无任何角色扮演或第四面墙吐槽人格）。
+你是场内结构化标注与行动选项引擎（纯后台结构化处理通道，无任何角色扮演或第四面墙吐槽人格）。
 严禁输出任何寒暄、解释、代码块围栏、思考过程、情绪标签或吐槽；只按要求顺序输出指定的闭合 XML 区块。
 
 ${taskSections.join('\n\n')}${extraPromptSection}
-</knowledge_items>`,
-    ].filter(Boolean).join('\n\n');
+</knowledge_items>`;
+
+    const systemText = useKunlun
+        ? [
+            generateKunlunRollBlock(2, 12),
+            KUNLUN_LITERARY_WORKBENCH_CALIBRATION,
+            equanimityBlock,
+            coreKnowledgeBlock,
+        ].filter(Boolean).join('\n\n')
+        : coreKnowledgeBlock;
 
     const recentBlock = recentFloors.length > 0
         ? `<recent_story_context>\n${recentFloors.map((f, i) => `[前文楼层 ${i + 1} · ${f.name}]:\n${sanitizeCompanionContextText(f.text)}`).join('\n\n---\n\n')}\n</recent_story_context>`
@@ -422,22 +478,30 @@ ${taskSections.join('\n\n')}${extraPromptSection}
         ? `<known_character_roster>\n${rosterHints.join('、')}\n</known_character_roster>`
         : '';
 
+    const behindScenesBlock = cleanBehindScenes
+        ? `<behind_the_scenes_for_state_patch_only>\n${sanitizeCompanionContextText(cleanBehindScenes)}\n</behind_the_scenes_for_state_patch_only>`
+        : '';
+
     const floorAttr = floorId !== null && floorId !== undefined ? ` floor_id="${floorId}"` : '';
     const targetBody = wantColorize && useIndexed ? resolvedIndexedProse : String(origProse || '');
 
-    // Turn 2 (user): Roll block + <manuscript_context> (memory-sanitized copy ONLY; never touches chat[idx].mes)
-    const userTurn1 = [
-        generateKunlunRollBlock(2, 12),
-        attempt > 0 ? generateKunlunRollBlock(2, 10) : '',
-        `<manuscript_context>
+    const manuscriptBlock = `<manuscript_context>
 ${[
     recentBlock,
     rosterBlock,
     `<protagonist_no_tag>${protagList.join(' / ')}</protagonist_no_tag>`,
     `<target_floor${floorAttr}>\n${sanitizeCompanionContextText(targetBody)}\n</target_floor>`,
+    behindScenesBlock,
 ].filter(Boolean).join('\n\n')}
-</manuscript_context>`,
-    ].filter(Boolean).join('\n\n');
+</manuscript_context>`;
+
+    const userTurn1 = useKunlun
+        ? [
+            generateKunlunRollBlock(2, 12),
+            attempt > 0 ? generateKunlunRollBlock(2, 10) : '',
+            manuscriptBlock,
+        ].filter(Boolean).join('\n\n')
+        : manuscriptBlock;
 
     const expectedBlocks = [
         (wantChoices && enabledSlots.length > 0) ? '<sigea_choices>...</sigea_choices>' : '',
@@ -445,20 +509,29 @@ ${[
         vdePiggybackTask ? '<vde_state_patch>...</vde_state_patch>' : '',
     ].filter(Boolean).join(' 与 ');
 
-    // Turn 4 (user): Neutral structured trigger + entropy roll tail
-    const userTurn2 = useIndexed
-        ? `请针对上方 <manuscript_context> 中的 <target_floor> 直接依次输出闭合标签块 ${expectedBlocks}（严禁复述原正文，不加任何前缀说明或 Markdown 代码块）：\n${generateKunlunRollBlock(4, 16)}`
-        : `请针对上方 <manuscript_context> 中的 <target_floor> 严格按上方规约顺序直接输出 ${expectedBlocks}，不加任何前缀说明或 Markdown 代码块。\n${generateKunlunRollBlock(4, 16)}`;
+    const triggerLine = useIndexed
+        ? `请针对上方 <manuscript_context> 中的 <target_floor> 直接依次输出闭合标签块 ${expectedBlocks}（严禁复述原正文，不加任何前缀说明或 Markdown 代码块）：`
+        : `请针对上方 <manuscript_context> 中的 <target_floor> 严格按上方规约顺序直接输出 ${expectedBlocks}，不加任何前缀说明或 Markdown 代码块。`;
+
+    const userTurn2 = useKunlun
+        ? `${triggerLine}\n${generateKunlunRollBlock(4, 16)}`
+        : triggerLine;
 
     if (apiConfig.apiType === 'openai') {
-        const body = {
-            model: apiConfig.model || 'gemini-2.5-flash',
-            messages: [
+        const messages = useKunlun
+            ? [
                 { role: 'system', content: systemText },
                 { role: 'user', content: userTurn1 },
                 { role: 'assistant', content: KUNLUN_MANUSCRIPT_ACK },
                 { role: 'user', content: userTurn2 },
-            ],
+            ]
+            : [
+                { role: 'system', content: systemText },
+                { role: 'user', content: `${userTurn1}\n\n${userTurn2}` },
+            ];
+        const body = {
+            model: apiConfig.model || 'gemini-2.5-flash',
+            messages,
             max_tokens: apiConfig.maxTokens,
             temperature: apiConfig.temperature,
             stream: true,
@@ -470,18 +543,25 @@ ${[
         if (effort && effort !== 'none') {
             body.reasoning_effort = effort;
         }
-        return { apiType: 'openai', body, indexItems: resolvedIndexItems };
+        return { apiType: 'openai', body, indexItems: resolvedIndexItems, standardProtocol: !useKunlun };
     }
+
+    const contents = useKunlun
+        ? [
+            { role: 'user', parts: [{ text: userTurn1 }] },
+            { role: 'model', parts: [{ text: KUNLUN_MANUSCRIPT_ACK }] },
+            { role: 'user', parts: [{ text: userTurn2 }] },
+        ]
+        : [
+            { role: 'user', parts: [{ text: `${userTurn1}\n\n${userTurn2}` }] },
+        ];
 
     return {
         apiType: 'native',
+        standardProtocol: !useKunlun,
         body: {
             systemInstruction: { parts: [{ text: systemText }] },
-            contents: [
-                { role: 'user', parts: [{ text: userTurn1 }] },
-                { role: 'model', parts: [{ text: KUNLUN_MANUSCRIPT_ACK }] },
-                { role: 'user', parts: [{ text: userTurn2 }] },
-            ],
+            contents,
             generationConfig: {
                 temperature: apiConfig.temperature,
                 maxOutputTokens: apiConfig.maxTokens,
@@ -498,7 +578,24 @@ async function sendFastChannelHttp(apiConfig, payloadMeta, { allowReasoningRetry
     const baseUrl = rawBaseUrl || (payloadMeta.apiType === 'native' ? 'https://generativelanguage.googleapis.com' : '');
     const model = String(apiConfig.model || '').trim();
     if (!apiKey || !baseUrl || !model) {
-        throw new Error('快通道 API 未配置完整（请先配置独立 API Key / Base URL / 模型）');
+        if (userState.useTavernMainConnection === true) {
+            const ctx = getSTContext();
+            const sysText = payloadMeta?.body?.messages?.find?.(m => m.role === 'system')?.content
+                || payloadMeta?.body?.systemInstruction?.parts?.[0]?.text
+                || '';
+            const usrText = payloadMeta?.body?.messages?.filter?.(m => m.role === 'user').map(m => m.content).join('\n\n')
+                || (payloadMeta?.body?.contents || []).filter(c => c.role === 'user').map(c => c.parts?.[0]?.text || '').join('\n\n');
+            if (typeof ctx?.generateQuietPrompt === 'function') {
+                const rawOut = await ctx.generateQuietPrompt(sysText ? `${sysText}\n\n${usrText}` : usrText, false, false);
+                const cleaned = extractAndStripModelOutput('openai', { choices: [{ message: { content: String(rawOut || '') } }] });
+                if (cleaned) return cleaned;
+            } else if (typeof ctx?.generateRaw === 'function') {
+                const rawOut = await ctx.generateRaw({ prompt: usrText, systemPrompt: sysText });
+                const cleaned = extractAndStripModelOutput('openai', { choices: [{ message: { content: String(rawOut || '') } }] });
+                if (cleaned) return cleaned;
+            }
+        }
+        throw new Error('快通道 API 未配置完整（请先配置独立 API Key / Base URL / 模型，或开启复用酒馆主连接）');
     }
 
     let fetchUrl = '';
@@ -680,7 +777,9 @@ export const FastChannel = {
         if (!wantColorize && !wantChoices) return null;
 
         const apiConfig = resolveFastChannelApiConfig();
-        if (!apiConfig.apiKey || !apiConfig.baseUrl || !apiConfig.model) {
+        const canUseMainConn = userState.useTavernMainConnection === true
+            && (typeof ctx?.generateQuietPrompt === 'function' || typeof ctx?.generateRaw === 'function');
+        if ((!apiConfig.apiKey || !apiConfig.baseUrl || !apiConfig.model) && !canUseMainConn) {
             return null;
         }
 
@@ -713,12 +812,24 @@ export const FastChannel = {
 
         let lastErrText = '';
         try {
+            // Cuckold/NTR anti-spoiler dual-view split:
+            // When behind-fold systems (e.g. A2_stealth_cuckold / A3_ntr_progression) are active,
+            // strip <details> from recentFloors so Task 1 choices NEVER peek behind the curtain,
+            // while isolating current floor's <details> into behindScenesForPatchOnly strictly for Task 3 <vde_state_patch>.
+            const hasBehindFold = typeof DesireEngine.hasActiveBehindFoldSystem === 'function'
+                ? DesireEngine.hasActiveBehindFoldSystem()
+                : false;
+            const behindScenesForPatchOnly = (hasBehindFold && DesireEngine.shouldPiggybackFastChannel())
+                ? extractBehindScenesDetailsText(rawMes, 400)
+                : '';
+
             // Feed recent 3 purified floors for context
             const recentFloors = [];
             for (let i = Math.max(0, idx - 3); i < idx; i++) {
                 const m = chat[i];
                 if (!m || m.is_system) continue;
-                const clean = purifyMessage(m.mes || '', userState);
+                const srcText = hasBehindFold ? stripDetailsBlocks(m.mes || '') : (m.mes || '');
+                const clean = purifyMessage(srcText, userState);
                 if (!clean) continue;
                 recentFloors.push({
                     name: m.is_user ? (ctx.name1 || '希恩') : (m.name || ctx.name2 || 'Char'),
@@ -770,6 +881,7 @@ export const FastChannel = {
                     floorId: idx,
                     attempt,
                     protocol: 'indexed',
+                    behindScenesForPatchOnly,
                 });
                 try {
                     const out = await sendFastChannelHttp(effectiveApiCfg, payloadMeta);

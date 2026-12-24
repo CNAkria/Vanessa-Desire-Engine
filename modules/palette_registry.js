@@ -444,10 +444,17 @@ let cachedEntries = [];
 let cachedAliasMap = new Map();
 let cachedPrepassList = [];
 
+export function invalidatePaletteCatalogCache() {
+    cachedCatalogSig = '';
+}
+
 function rebuildCatalogIfNeeded() {
+    const sigeaPackEnabled = userState.enableSigeaBuiltinPack !== false;
     const allPersonas = getAllPersonas();
-    const sig = `${allPersonas.length}:${allPersonas[0]?.id || ''}:${allPersonas[allPersonas.length - 1]?.id || ''}`;
-    if (sig === cachedCatalogSig && cachedEntries.length > 0) return;
+    const ctx = getSTContext();
+    const activeCardName = String(ctx?.characters?.[ctx?.characterId]?.name || ctx?.name2 || '').trim();
+    const sig = `${sigeaPackEnabled ? 1 : 0}:${allPersonas.length}:${allPersonas[0]?.id || ''}:${allPersonas[allPersonas.length - 1]?.id || ''}:${activeCardName}`;
+    if (sig === cachedCatalogSig) return;
 
     const entries = [];
     const byNormName = new Map();
@@ -464,44 +471,65 @@ function rebuildCatalogIfNeeded() {
         }
     };
 
-    // 1. Register all 28 B1 characters first (highest fidelity & priority)
-    for (const b1 of B1_PALETTE_28) {
-        const entry = {
-            id: `b1_${b1.id}`,
-            name: b1.name,
-            fullName: b1.fullName,
-            group: 'B1班',
-            faction: b1.faction || 'B1班',
-            tier: b1.tier,
-            c1: b1.c1,
-            c2: b1.c2,
-            glowStrength: b1.glowStrength,
-            aliases: [...b1.aliases],
-            source: 'b1_28',
-        };
-        entries.push(entry);
-        byNormName.set(normalizeRoleKey(b1.name), entry);
-        registerAliases(entry, [b1.name, b1.fullName, ...b1.aliases]);
-    }
+    if (sigeaPackEnabled) {
+        // 1. Register all 28 B1 characters first (highest fidelity & priority)
+        for (const b1 of B1_PALETTE_28) {
+            const entry = {
+                id: `b1_${b1.id}`,
+                name: b1.name,
+                fullName: b1.fullName,
+                group: 'B1班',
+                faction: b1.faction || 'B1班',
+                tier: b1.tier,
+                c1: b1.c1,
+                c2: b1.c2,
+                glowStrength: b1.glowStrength,
+                aliases: [...b1.aliases],
+                source: 'b1_28',
+            };
+            entries.push(entry);
+            byNormName.set(normalizeRoleKey(b1.name), entry);
+            registerAliases(entry, [b1.name, b1.fullName, ...b1.aliases]);
+        }
 
-    // 1b. Register curated static fallback canon leads (e.g. THE END route: 摩妮娅 / 塞丽斯塔 / 高雯 / 蜜璃)
-    for (const sp of STATIC_SPECIAL_PALETTES) {
-        const entry = {
-            id: sp.id,
-            name: sp.name,
-            fullName: sp.fullName,
-            group: sp.group,
-            faction: sp.faction || sp.group,
-            tier: sp.tier,
-            c1: sp.c1,
-            c2: sp.c2,
-            glowStrength: sp.glowStrength,
-            aliases: [...sp.aliases],
-            source: 'special_static',
+        // 1b. Register curated static fallback canon leads (e.g. THE END route: 摩妮娅 / 塞丽斯塔 / 高雯 / 蜜璃)
+        for (const sp of STATIC_SPECIAL_PALETTES) {
+            const entry = {
+                id: sp.id,
+                name: sp.name,
+                fullName: sp.fullName,
+                group: sp.group,
+                faction: sp.faction || sp.group,
+                tier: sp.tier,
+                c1: sp.c1,
+                c2: sp.c2,
+                glowStrength: sp.glowStrength,
+                aliases: [...sp.aliases],
+                source: 'special_static',
+            };
+            entries.push(entry);
+            byNormName.set(normalizeRoleKey(sp.name), entry);
+            registerAliases(entry, [sp.name, sp.fullName, ...sp.aliases]);
+        }
+    } else if (activeCardName && !isProtagonistName(activeCardName) && !/模拟器|世界|学园|宗门|大陆|群像|RPG|剧场|Sandbox|World/i.test(activeCardName)) {
+        const baseCard = cleanDisplayBase(activeCardName) || activeCardName;
+        const cardPair = deriveFactionPair('当前角色卡', baseCard);
+        const cardEntry = {
+            id: `card_${fnv1aHash(baseCard).toString(36)}`,
+            name: baseCard,
+            fullName: activeCardName,
+            group: '当前角色卡',
+            faction: '当前角色卡',
+            tier: 'T1',
+            c1: cardPair.c1,
+            c2: cardPair.c2,
+            glowStrength: 0.4,
+            aliases: [...new Set([activeCardName, baseCard])],
+            source: 'active_card',
         };
-        entries.push(entry);
-        byNormName.set(normalizeRoleKey(sp.name), entry);
-        registerAliases(entry, [sp.name, sp.fullName, ...sp.aliases]);
+        entries.push(cardEntry);
+        byNormName.set(normalizeRoleKey(baseCard), cardEntry);
+        registerAliases(cardEntry, cardEntry.aliases);
     }
 
     // 2. Integrate all 423 Sigea seed + imported + custom personas
@@ -780,13 +808,15 @@ export function getRosterPromptHints(currentText = '', recentTexts = [], maxHint
         }
     }
 
-    // Always include B1 Core 5 + Dawnbreaker core leads if room remains
-    const coreFallbacks = ['奎茵', '蕾塞', '美月', '芙蕾雅', '米娜', '艾薇尔', '艾露', '安琳', '库帕拉', '昔兰尼', '莱拉'];
-    for (const name of coreFallbacks) {
-        if (matched.length >= maxHints) break;
-        if (!seen.has(name)) {
-            seen.add(name);
-            matched.push(name);
+    // Only include Sigea/B1 static fallbacks when Sigea built-in pack is explicitly enabled
+    if (userState.enableSigeaBuiltinPack !== false) {
+        const coreFallbacks = ['奎茵', '蕾塞', '美月', '芙蕾雅', '米娜', '艾薇尔', '艾露', '安琳', '库帕拉', '昔兰尼', '莱拉'];
+        for (const name of coreFallbacks) {
+            if (matched.length >= maxHints) break;
+            if (!seen.has(name)) {
+                seen.add(name);
+                matched.push(name);
+            }
         }
     }
 

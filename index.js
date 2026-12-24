@@ -1,6 +1,6 @@
-// index.js — Vanessa Desire Engine v1.1.2 (Sigea-world v4.3.2 full shell) native ES module entry point
+// index.js — Vanessa Desire Engine v1.2.0 (Sigea-world v4.3.2 full shell) native ES module entry point
 
-import { validateState, getSTContext } from './modules/storage.js';
+import { validateState, bootstrapInitialPluginProfile, getSTContext } from './modules/storage.js';
 import { loadSigeaSeed } from './modules/persona.js';
 import { CommentRenderer } from './modules/comment_renderer.js';
 import { assistantManager } from './modules/assistant_manager.js';
@@ -8,15 +8,17 @@ import { EntityManager } from './modules/entity_manager.js';
 import { UIManager } from './modules/ui_manager.js';
 import { EventManager } from './modules/events.js';
 import { UpdateManager } from './modules/update_manager.js';
-import { FastChannel } from './modules/fast_channel.js';
+import { FastChannel, applyOptionPresetPack } from './modules/fast_channel.js';
 import { ProseColorizer } from './modules/prose_colorizer.js';
 import { OptionDock, registerVoidCoreTab } from './modules/option_dock.js';
 import * as PaletteRegistry from './modules/palette_registry.js';
-import { DesireEngine } from './modules/desire_engine.js';
+import { DesireEngine, registerOptionPackApplier } from './modules/desire_engine.js';
 import * as DesireWorldbookBridge from './modules/desire_worldbook_bridge.js';
 import * as DesirePromptComposer from './modules/desire_prompt_composer.js';
 import { DesireMasterModal } from './modules/desire_master_modal.js';
 import { renderDesireDrawerPane, getDesireDrawerSignature } from './modules/desire_drawer_ui.js';
+
+registerOptionPackApplier(applyOptionPresetPack);
 
 let booted = false;
 let bootingPromise = null;
@@ -49,9 +51,9 @@ export function registerVanessaVoidCoreTab() {
     return registerVoidCoreTab({
         id: 'desire',
         icon: '🦋',
-        label: '引擎',
-        short: '引擎',
-        title: '梵妮莎欲望引擎',
+        label: '欲望',
+        short: '欲望',
+        title: '梵妮莎的欲望引擎',
         getSig: () => getDesireDrawerSignature(),
         render: (opts) => renderDesireDrawerPane(opts),
     });
@@ -71,15 +73,17 @@ async function boot() {
     bootingPromise = (async () => {
         try {
             validateState();
+            bootstrapInitialPluginProfile();
             await loadSigeaSeed();
 
-            // Register 4th Void Core capsule [🦋 引擎] via native modular registry
+            // Register 4th Void Core capsule [🦋 欲望] via native modular registry
             registerVanessaVoidCoreTab();
             DesireMasterModal.configure({
                 onRefreshHost: () => OptionDock.mountOrUpdate(),
                 onOpenPanelTab: (tab) => UIManager.openDesireTab(tab),
+                onOpenPrimaryTab: (tab) => UIManager.openPrimaryTab(tab),
             });
-            // Initialize DesireEngine state synchronously (0ms UI mount), then provision/sync 14,209-entry built-in worldbook asynchronously in background
+            // Initialize DesireEngine state synchronously (0ms UI mount), then provision/sync 15,677-entry built-in worldbook asynchronously in background
             DesirePromptComposer.syncDesirePrompts();
 
             EntityManager.assistant = assistantManager;
@@ -143,7 +147,7 @@ async function boot() {
                     window.SigeaWorld = apiSurface;
                 }
             }
-            console.log('[Vanessa Desire Engine] v1.1.2 (Sigea shell v4.3.2) initialized successfully.');
+            console.log('[Vanessa Desire Engine] v1.2.0 (Sigea shell v4.3.2) initialized successfully.');
             DesireEngine.init().then(() => {
                 DesirePromptComposer.syncDesirePrompts();
                 UIManager.refreshWorldbookStatus?.();

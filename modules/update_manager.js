@@ -1,4 +1,4 @@
-// modules/update_manager.js — Online version check against GitHub CNAkria/Sigea-world
+// modules/update_manager.js — Online version check against GitHub CNAkria/Vanessa-Desire-Engine
 
 import { EXTENSION_VERSION, EXT_BASE_URL, resolveAssetUrl } from './config.js';
 import { getSTContext } from './storage.js';
@@ -12,12 +12,12 @@ export function getInstalledFolderName() {
     } catch {
         // Fallback below
     }
-    return 'Sigea-world';
+    return 'Vanessa-Desire-Engine';
 }
 
 export const UpdateManager = {
     localVersion: EXTENSION_VERSION,
-    remoteUrl: 'https://raw.githubusercontent.com/CNAkria/Sigea-world/main/manifest.json',
+    remoteUrl: 'https://raw.githubusercontent.com/CNAkria/Vanessa-Desire-Engine/main/manifest.json',
     hasUpdate: false,
     remoteVersion: null,
     initialized: false,
@@ -65,10 +65,10 @@ export const UpdateManager = {
             if (this.hasUpdate) {
                 this.showUpdateBadge();
                 if (!silent && typeof globalThis.toastr !== 'undefined') {
-                    globalThis.toastr.info(`Sigea world 发现新版本 v${this.remoteVersion}（当前 v${this.localVersion}）`);
+                    globalThis.toastr.info(`梵妮莎的欲望引擎发现新版本 v${this.remoteVersion}（当前 v${this.localVersion}）`);
                 }
             } else if (!silent && typeof globalThis.toastr !== 'undefined') {
-                globalThis.toastr.success(`Sigea world 已是最新版本 v${this.localVersion}`);
+                globalThis.toastr.success(`梵妮莎的欲望引擎已是最新版本 v${this.localVersion}`);
             }
             return { ok: true, hasUpdate: this.hasUpdate, localVersion: this.localVersion, remoteVersion: this.remoteVersion };
         } catch (err) {
@@ -84,7 +84,7 @@ export const UpdateManager = {
         const execCmd = ctx?.executeSlashCommands || (typeof window !== 'undefined' ? window.executeSlashCommands : null);
         if (typeof execCmd !== 'function') {
             if (typeof globalThis.toastr !== 'undefined') {
-                globalThis.toastr.info('请在酒馆扩展管理界面点击 Sigea world 的更新按钮，然后刷新页面。');
+                globalThis.toastr.info('请在酒馆扩展管理界面点击梵妮莎的欲望引擎的更新按钮，然后刷新页面。');
             }
             return;
         }

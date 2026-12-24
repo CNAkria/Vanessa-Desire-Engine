@@ -1,5 +1,5 @@
 // modules/desire_master_modal.js — Compatibility facade routing DesireMasterModal.open(tab) directly into
-// the floating panel (#lilith-panel-cn -> #page-desire) without spawning a second full-screen popup modal.
+// the floating panel (#lilith-panel-cn -> #page-desire / #page-worldbook / #page-achievements) without spawning a second modal.
 
 import { saveState } from './storage.js';
 import { getDesireState } from './desire_engine.js';
@@ -9,6 +9,8 @@ import {
     VDE_ENGINE_TABS,
     mapLegacyDesireTab,
     renderDesireWorkspaceHtml,
+    renderStandaloneWorldbookHtml,
+    renderStandaloneAchievementsHtml,
 } from './desire_workspace_ui.js';
 
 export const VDE_MASTER_MODAL_ID = 'vde-master-modal';
@@ -19,31 +21,49 @@ export const DesireMasterModal = {
     isOpen: false,
     onRefreshHost: null,
     onOpenPanelTab: null,
+    onOpenPrimaryTab: null,
     onClosePanel: null,
 
-    configure({ onRefreshHost = null, onOpenPanelTab = null, onClosePanel = null } = {}) {
+    configure({ onRefreshHost = null, onOpenPanelTab = null, onOpenPrimaryTab = null, onClosePanel = null } = {}) {
         if (onRefreshHost) this.onRefreshHost = onRefreshHost;
         if (onOpenPanelTab) this.onOpenPanelTab = onOpenPanelTab;
+        if (onOpenPrimaryTab) this.onOpenPrimaryTab = onOpenPrimaryTab;
         if (onClosePanel) this.onClosePanel = onClosePanel;
         DesireWorkspace.configure({
             onRefreshHost: this.onRefreshHost,
             onOpenPanelTab: (tab) => this.open(tab),
+            onOpenPrimaryTab: (tab) => {
+                if (typeof this.onOpenPrimaryTab === 'function') this.onOpenPrimaryTab(tab);
+                else this.open(tab);
+            },
         });
     },
 
     open(initialTab = null) {
         const de = getDesireState();
         const mapped = mapLegacyDesireTab(initialTab);
-        if (mapped) {
-            de.uiState.engineTab = mapped;
-            saveState();
-        }
-        // Ensure no obsolete independent modal DOM lingers
         if (typeof document !== 'undefined') {
             document.getElementById(VDE_MASTER_MODAL_ID)?.remove();
             document.getElementById(VDE_MASTER_BACKDROP_ID)?.remove();
         }
         this.isOpen = true;
+
+        if (mapped === 'worldbook' || mapped === 'achievements') {
+            if (typeof this.onOpenPrimaryTab === 'function') {
+                this.onOpenPrimaryTab(mapped);
+            } else if (typeof this.onOpenPanelTab === 'function') {
+                this.onOpenPanelTab(mapped);
+            }
+            detectAndBindDesireWorldbook({ forceRefresh: false }).then(() => {
+                DesireWorkspace.refreshAllMounted();
+            }).catch(() => {});
+            return;
+        }
+
+        if (mapped) {
+            de.uiState.engineTab = mapped;
+            saveState();
+        }
         if (typeof this.onOpenPanelTab === 'function') {
             this.onOpenPanelTab(mapped || de.uiState.engineTab || 'control');
         } else if (typeof document !== 'undefined') {
@@ -51,7 +71,7 @@ export const DesireMasterModal = {
             if (page) DesireWorkspace.mountPanel(page, { subTab: mapped });
         }
         detectAndBindDesireWorldbook({ forceRefresh: false }).then(() => {
-            DesireWorkspace.refreshPanelIfMounted();
+            DesireWorkspace.refreshAllMounted();
         }).catch(() => {});
     },
 
@@ -75,6 +95,12 @@ export const DesireMasterModal = {
 
     buildMasterHtml(tabOverride = null) {
         const mapped = mapLegacyDesireTab(tabOverride);
+        if (mapped === 'worldbook') {
+            return renderStandaloneWorldbookHtml();
+        }
+        if (mapped === 'achievements') {
+            return renderStandaloneAchievementsHtml();
+        }
         if (mapped) {
             getDesireState().uiState.engineTab = mapped;
         }

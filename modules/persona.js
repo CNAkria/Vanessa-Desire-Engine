@@ -17,6 +17,10 @@ export function isSigeaSeedLoaded() {
     return seedLoaded;
 }
 
+export function isSigeaPackEnabled() {
+    return userState.enableSigeaBuiltinPack !== false;
+}
+
 /**
  * Load built-in Sigea seed personas from assets/sigea_seed.json (browser fetch or Node fs fallback).
  */
@@ -94,18 +98,24 @@ export function initDefaultFavoritesIfNeeded() {
 
     if (userState.activePersona) pushIfExists(userState.activePersona);
 
-    // Match ash (艾什), jinyu (瑾瑜), milka (蜜尔卡) by id or canonical Chinese name
-    const matchByHint = (idHints, nameHints) => {
-        const hit = all.find(p =>
-            idHints.includes(String(p.id || '').toLowerCase()) ||
-            nameHints.includes(String(p.name || '').trim())
-        );
-        if (hit) pushIfExists(hit.id);
-    };
+    if (isSigeaPackEnabled()) {
+        // Match ash (艾什), jinyu (瑾瑜), milka (蜜尔卡) by id or canonical Chinese name
+        const matchByHint = (idHints, nameHints) => {
+            const hit = all.find(p =>
+                idHints.includes(String(p.id || '').toLowerCase()) ||
+                nameHints.includes(String(p.name || '').trim())
+            );
+            if (hit) pushIfExists(hit.id);
+        };
 
-    matchByHint(['ash', 'sigea_ash', 'sigea_wb_f8a7487b'], ['艾什']);
-    matchByHint(['jinyu', 'sigea_jinyu', 'sigea_wb_8132d70a'], ['瑾瑜', '金羽']);
-    matchByHint(['milka', 'sigea_milka', 'sigea_wb_5e086eac', 'sigea_wb_0388aaf0'], ['蜜尔卡', '米尔卡']);
+        matchByHint(['ash', 'sigea_ash', 'sigea_wb_f8a7487b'], ['艾什']);
+        matchByHint(['jinyu', 'sigea_jinyu', 'sigea_wb_8132d70a'], ['瑾瑜', '金羽']);
+        matchByHint(['milka', 'sigea_milka', 'sigea_wb_5e086eac', 'sigea_wb_0388aaf0'], ['蜜尔卡', '米尔卡']);
+    } else {
+        pushIfExists('vanessa');
+        pushIfExists('toxic');
+        pushIfExists('wife');
+    }
 
     if (ids.length > 0) {
         userState.favoritePersonaIds = ids;
@@ -123,7 +133,7 @@ export function getAllPersonas() {
         : [];
 
     return [
-        ...sigeaSeedCache,
+        ...(isSigeaPackEnabled() ? sigeaSeedCache : []),
         ...LILITH_PERSONAS,
         ...imported,
         ...custom,
@@ -347,11 +357,13 @@ export function getSquadPersonas() {
  */
 export function getBuiltinGroups() {
     const counts = new Map();
-    for (const p of [...LILITH_PERSONAS, ...sigeaSeedCache]) {
+    for (const p of getBuiltinPersonas()) {
         counts.set(p.group, (counts.get(p.group) || 0) + 1);
     }
     const groups = [...counts.entries()].map(([group, count]) => ({ group, count }));
     groups.sort((a, b) => {
+        if (a.group === '核心伴生') return -1;
+        if (b.group === '核心伴生') return 1;
         if (a.group === '原版莉莉丝') return -1;
         if (b.group === '原版莉莉丝') return 1;
         return b.count - a.count;
@@ -360,12 +372,12 @@ export function getBuiltinGroups() {
 }
 
 export function getBuiltinPersonas() {
-    return [...LILITH_PERSONAS, ...sigeaSeedCache];
+    return [...LILITH_PERSONAS, ...(isSigeaPackEnabled() ? sigeaSeedCache : [])];
 }
 
 export function getGroupedPersonas() {
     const all = getAllPersonas();
-    const order = ['破晓者', 'B1班', '各大派系', '原版莉莉丝', '世界书导入', '自建人设'];
+    const order = ['核心伴生', '原版莉莉丝', '破晓者', 'B1班', '各大派系', '世界书导入', '自建人设'];
     const map = new Map(order.map(g => [g, []]));
 
     for (const p of all) {
