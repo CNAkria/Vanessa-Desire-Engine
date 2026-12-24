@@ -10,15 +10,17 @@ import {
 } from './desire_data/v10_4_registry.js';
 
 export const BUILTIN_WORLDBOOK_NAME = V10_4_META.builtinBookName || '梵妮莎的欲望引擎_内置主世界书';
-export const BUILTIN_VERSION_TAG = '1.2.1';
+export const BUILTIN_VERSION_TAG = '1.2.2';
 export const BUILTIN_MIN_ENTRIES = 15500;
 const BUILTIN_FALLBACK_GZ_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 
 const CACHE_TTL_MS = 60 * 1000;
 const DEBOUNCE_WRITE_MS = 180;
+const OFFLINE_PLACEHOLDER_RE = /该词条已集成于内置主世界书（UID #\d+），在实机酒馆中自动挂载并同步完整正文。/;
 
 const bookCache = new Map(); // bookName -> { ts, data }
 const pendingDisablePatches = new Map(); // bookName -> Map<number, boolean>
+const pendingDirtyCounts = new Map(); // bookName -> number of 0ms memory flips awaiting disk flush
 const pendingFlushTimers = new Map(); // bookName -> timeoutId
 const pendingFlushResolvers = new Map(); // bookName -> Array<resolve>
 
@@ -140,10 +142,30 @@ function getActiveWorldbookCandidates() {
 }
 
 export function clearDesireWorldbookCache({ resetBinding = false } = {}) {
-    bookCache.clear();
     if (resetBinding) {
+        bookCache.clear();
         verifiedBookLoaded = false;
+        return;
     }
+    const keepBooks = new Set([
+        BUILTIN_WORLDBOOK_NAME,
+        String(userState.desireEngine?.boundWorldbookName || '').trim(),
+        String(detectedBookName || '').trim(),
+    ].filter(Boolean));
+    const now = Date.now();
+    for (const [k, rec] of [...bookCache.entries()]) {
+        if (keepBooks.has(k) && rec?.data?.entries) {
+            rec.ts = now;
+        } else {
+            bookCache.delete(k);
+        }
+    }
+}
+
+export function hasCachedDesireWorldbook(bookName = '') {
+    const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || BUILTIN_WORLDBOOK_NAME).trim();
+    if (!target) return false;
+    return Boolean(bookCache.get(target)?.data?.entries);
 }
 
 export function getDesireWorldbookStatus() {
@@ -316,6 +338,7 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
     const existingCount = existingBuiltin?.entries ? Object.keys(existingBuiltin.entries).length : 0;
     const existingVer = existingBuiltin?.extensions?.vde_builtin_version || '';
     const isUpgradingFromLegacyCount = existingCount > 0 && existingCount < BUILTIN_MIN_ENTRIES;
+    const isHotUpgrade = existingCount > 0 && (isUpgradingFromLegacyCount || existingVer !== BUILTIN_VERSION_TAG);
 
     if (existingBuiltin && existingBuiltin.entries) {
         if (!force && existingVer === BUILTIN_VERSION_TAG && existingCount >= BUILTIN_MIN_ENTRIES) {
@@ -373,6 +396,43 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
                         }
                     }
 
+                    // 3. Hot-upgrade active suite coreUids alignment (e.g. 1.2.1 -> 1.2.2) & disable newly demoted conflicting/NPC UIDs
+                    if (isHotUpgrade && userState.desireEngine) {
+                        const de = userState.desireEngine;
+                        const es = de.enabledSystems || {};
+                        const uidMap = (de.uidStates && typeof de.uidStates === 'object') ? de.uidStates : (de.uidStates = {});
+                        const demotedUids = [15266, 15343, 15377, 15379, 15361, 15362, 15363, 15368, 15369, 15843];
+                        for (const u of demotedUids) {
+                            uidMap[String(u)] = false;
+                            const found = findRawEntryRecord(parsed.entries, u);
+                            if (found && found.entry) found.entry.disable = true;
+                        }
+                        for (const [sysId, isOn] of Object.entries(es)) {
+                            if (!isOn) continue;
+                            const suite = SYSTEM_SUITES_14[sysId];
+                            if (!suite || suite.standaloneSubModes) continue;
+                            const ntrKey = de.ntrVariant === 'inevitable' ? 'inevitable' : 'reversible';
+                            const targetCore = (sysId === 'A3_ntr_progression' && suite.variants?.[ntrKey]?.uids)
+                                ? suite.variants[ntrKey].uids
+                                : (suite.coreUids || []);
+                            for (const u of targetCore) {
+                                uidMap[String(u)] = true;
+                                const found = findRawEntryRecord(parsed.entries, u);
+                                if (found && found.entry) found.entry.disable = false;
+                            }
+                            if (sysId === 'A3_ntr_progression' && suite.variants) {
+                                const otherKey = ntrKey === 'inevitable' ? 'reversible' : 'inevitable';
+                                const otherOnly = (suite.variants[otherKey]?.uids || []).filter(u => !targetCore.includes(u));
+                                for (const u of otherOnly) {
+                                    uidMap[String(u)] = false;
+                                    const found = findRawEntryRecord(parsed.entries, u);
+                                    if (found && found.entry) found.entry.disable = true;
+                                }
+                            }
+                        }
+                        saveState();
+                    }
+
                     parsed.extensions = {
                         ...(parsed.extensions && typeof parsed.extensions === 'object' ? parsed.extensions : {}),
                         vde_builtin_version: BUILTIN_VERSION_TAG,
@@ -385,7 +445,7 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
                         return {
                             ok: true,
                             provisioned: true,
-                            upgraded: isUpgradingFromLegacyCount,
+                            upgraded: Boolean(isHotUpgrade),
                             offlineBuiltin: false,
                             bookName: BUILTIN_WORLDBOOK_NAME,
                             entryCount: Object.keys(parsed.entries).length,
@@ -628,11 +688,19 @@ export function calibrateHostWorldInfoEngine() {
 }
 
 /**
- * Synchronous compact summary resolver for a list of UIDs (reads live cache first, falls back to offline catalog).
+ * Synchronous compact summary resolver for a list of UIDs (reads live cache & host worldInfoCache first, falls back to offline catalog).
+ * When `forPrompt === true`, 4th-wall offline placeholder text is strictly filtered out.
  */
-export function resolveEntriesSummaryByUidsSync(uids = [], { maxChars = 900, perEntryChars = 220, bookName = '' } = {}) {
+export function resolveEntriesSummaryByUidsSync(uids = [], { maxChars = 1600, perEntryChars = 220, bookName = '', forPrompt = false } = {}) {
     const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || BUILTIN_WORLDBOOK_NAME).trim();
-    const cached = bookCache.get(target)?.data?.entries || null;
+    let cached = bookCache.get(target)?.data?.entries || null;
+    if (!cached && target) {
+        const hostData = getSTContext()?.worldInfoCache?.get?.(target);
+        if (hostData && typeof hostData === 'object' && hostData.entries && Object.keys(hostData.entries).length > 0) {
+            bookCache.set(target, { ts: Date.now(), data: hostData });
+            cached = hostData.entries;
+        }
+    }
     const entryCap = Math.max(60, Number(perEntryChars) || 220);
     const seen = new Set();
     const parts = [];
@@ -652,11 +720,17 @@ export function resolveEntriesSummaryByUidsSync(uids = [], { maxChars = 900, per
         } else {
             const off = buildOfflineCatalogEntry(uid);
             if (off) {
+                const rawOff = String(off.content || '').replace(/\s+/g, ' ').trim();
+                if (forPrompt && (!rawOff || OFFLINE_PLACEHOLDER_RE.test(rawOff))) {
+                    continue;
+                }
                 title = String(off.comment || `#${uid}`).trim();
-                snippet = String(off.content || '').replace(/\s+/g, ' ').trim().slice(0, entryCap);
+                snippet = rawOff.slice(0, entryCap);
             }
         }
+        if (forPrompt && snippet && OFFLINE_PLACEHOLDER_RE.test(snippet)) continue;
         if (!title && !snippet) continue;
+        if (forPrompt && !snippet) continue;
         const line = snippet ? `· ${title}：${snippet}` : `· ${title}`;
         if (totalLen + line.length > maxChars) {
             const remain = maxChars - totalLen;
@@ -673,12 +747,12 @@ export function resolveEntriesSummaryByUidsSync(uids = [], { maxChars = 900, per
 /**
  * Async full summary resolver for a list of UIDs (fetches live worldbook if available, else falls back cleanly).
  */
-export async function resolveEntriesSummaryByUids(uids = [], { maxChars = 900, perEntryChars = 220, bookName = '' } = {}) {
+export async function resolveEntriesSummaryByUids(uids = [], { maxChars = 1600, perEntryChars = 220, bookName = '', forPrompt = false } = {}) {
     const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || BUILTIN_WORLDBOOK_NAME).trim();
     if (target && !bookCache.has(target)) {
         await fetchDesireWorldbook(target, { forceRefresh: false }).catch(() => null);
     }
-    return resolveEntriesSummaryByUidsSync(uids, { maxChars, perEntryChars, bookName: target });
+    return resolveEntriesSummaryByUidsSync(uids, { maxChars, perEntryChars, bookName: target, forPrompt });
 }
 
 export async function detectAndBindDesireWorldbook({ forceRefresh = false } = {}) {
@@ -773,10 +847,41 @@ export async function pullEnabledStatesFromWorldbook(bookName = '', { force = fa
     return { ok: true, syncedCount, bookName: target };
 }
 
+function syncMemoryWorldbookDisable(bookName, uidDisablePairs) {
+    if (!bookName || !Array.isArray(uidDisablePairs) || uidDisablePairs.length === 0) return 0;
+    let memChanged = 0;
+    const cachedEntries = bookCache.get(bookName)?.data?.entries || null;
+    const hostEntries = getSTContext()?.worldInfoCache?.get?.(bookName)?.entries || null;
+    const sameObj = Boolean(cachedEntries && hostEntries && cachedEntries === hostEntries);
+
+    for (const [uid, wantDisable] of uidDisablePairs) {
+        const nextDisable = Boolean(wantDisable);
+        if (cachedEntries) {
+            const found = findRawEntryRecord(cachedEntries, uid);
+            if (found && found.entry && Boolean(found.entry.disable) !== nextDisable) {
+                found.entry.disable = nextDisable;
+                memChanged++;
+            }
+        }
+        if (hostEntries && !sameObj) {
+            const foundHost = findRawEntryRecord(hostEntries, uid);
+            if (foundHost && foundHost.entry) {
+                if (Boolean(foundHost.entry.disable) !== nextDisable) {
+                    foundHost.entry.disable = nextDisable;
+                    if (!cachedEntries) memChanged++;
+                }
+            }
+        }
+    }
+    return memChanged;
+}
+
 async function flushPendingDisableBatch(bookName) {
     const patchMap = pendingDisablePatches.get(bookName);
     const resolvers = pendingFlushResolvers.get(bookName) || [];
+    const priorMemChanged = pendingDirtyCounts.get(bookName) || 0;
     pendingDisablePatches.delete(bookName);
+    pendingDirtyCounts.delete(bookName);
     pendingFlushResolvers.delete(bookName);
     if (pendingFlushTimers.has(bookName)) {
         clearTimeout(pendingFlushTimers.get(bookName));
@@ -797,7 +902,8 @@ async function flushPendingDisableBatch(bookName) {
     }
     verifiedBookLoaded = true;
 
-    let changed = 0;
+    let changed = priorMemChanged;
+    const hostEntries = getSTContext()?.worldInfoCache?.get?.(bookName)?.entries || null;
     for (const [uid, wantDisable] of patchMap.entries()) {
         const found = findRawEntryRecord(data.entries, uid);
         if (!found || !found.entry) continue;
@@ -806,6 +912,12 @@ async function flushPendingDisableBatch(bookName) {
         if (Boolean(found.entry.disable) !== nextDisable) {
             found.entry.disable = nextDisable;
             changed++;
+        }
+        if (hostEntries && hostEntries !== data.entries) {
+            const foundHost = findRawEntryRecord(hostEntries, uid);
+            if (foundHost && foundHost.entry) {
+                foundHost.entry.disable = nextDisable;
+            }
         }
     }
 
@@ -819,11 +931,36 @@ async function flushPendingDisableBatch(bookName) {
 }
 
 /**
- * Batch toggle disable flags in bound worldbook (debounced by default; pass immediate: true to flush immediately).
- * uidEnabledMap maps uid -> boolean (true = enabled => disable: false; false = disabled => disable: true).
+ * Flush all debounced UID disable writes immediately (called before SillyTavern combines prompts).
+ */
+export async function flushPendingWorldbookWrites() {
+    const books = new Set([
+        ...pendingDisablePatches.keys(),
+        ...pendingFlushTimers.keys(),
+    ]);
+    if (books.size === 0) return { ok: true, flushed: 0, results: [] };
+    const results = [];
+    for (const bookName of books) {
+        if (pendingFlushTimers.has(bookName)) {
+            clearTimeout(pendingFlushTimers.get(bookName));
+            pendingFlushTimers.delete(bookName);
+        }
+        const res = await flushPendingDisableBatch(bookName);
+        results.push(res);
+    }
+    return { ok: results.every(r => r?.ok !== false), flushed: results.length, results };
+}
+
+/**
+ * Batch toggle disable flags in bound worldbook:
+ * 1. Immediately (0ms) synchronizes `.disable` in both `bookCache` and host `ctx.worldInfoCache` so instant sends see live flags.
+ * 2. Persists to backend disk via 180ms debounce (or immediately when `immediate: true` / `flushPendingWorldbookWrites()`).
  */
 export function batchSetUidsEnabled(uidEnabledMap, { bookName = '', immediate = false } = {}) {
-    const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || '').trim();
+    let target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || '').trim();
+    if (!target && (bookCache.has(BUILTIN_WORLDBOOK_NAME) || getSTContext()?.worldInfoCache?.has?.(BUILTIN_WORLDBOOK_NAME))) {
+        target = BUILTIN_WORLDBOOK_NAME;
+    }
     if (!target || !uidEnabledMap || typeof uidEnabledMap !== 'object') {
         return Promise.resolve({ ok: false, saved: false, changed: 0 });
     }
@@ -832,10 +969,19 @@ export function batchSetUidsEnabled(uidEnabledMap, { bookName = '', immediate = 
         pendingDisablePatches.set(target, new Map());
     }
     const bucket = pendingDisablePatches.get(target);
+    const syncPairs = [];
     for (const [uidStr, enabled] of Object.entries(uidEnabledMap)) {
         const uid = Number(uidStr);
         if (!Number.isFinite(uid)) continue;
-        bucket.set(uid, !Boolean(enabled));
+        const wantDisable = !Boolean(enabled);
+        bucket.set(uid, wantDisable);
+        syncPairs.push([uid, wantDisable]);
+    }
+
+    // 0ms synchronous in-memory update across bookCache & host worldInfoCache
+    const memChanged = syncMemoryWorldbookDisable(target, syncPairs);
+    if (memChanged > 0) {
+        pendingDirtyCounts.set(target, (pendingDirtyCounts.get(target) || 0) + memChanged);
     }
 
     if (immediate) {
@@ -856,6 +1002,12 @@ export function batchSetUidsEnabled(uidEnabledMap, { bookName = '', immediate = 
         }, DEBOUNCE_WRITE_MS);
         pendingFlushTimers.set(target, tid);
     });
+}
+
+export function setEntryEnabledByUid(uid, enabled, { bookName = '', immediate = false } = {}) {
+    const numUid = Number(uid);
+    if (!Number.isFinite(numUid)) return Promise.resolve({ ok: false, saved: false, changed: 0 });
+    return batchSetUidsEnabled({ [String(numUid)]: Boolean(enabled) }, { bookName, immediate });
 }
 
 function buildOfflineCatalogEntry(uid) {
@@ -957,6 +1109,9 @@ export async function updateEntryByUid(uid, patch = {}, bookName = '') {
     }
     if (patch.order !== undefined && Number.isFinite(Number(patch.order))) {
         targetEntry.order = Number(patch.order);
+    }
+    if (patch.disable !== undefined) {
+        syncMemoryWorldbookDisable(target, [[Number(uid), Boolean(patch.disable)]]);
     }
 
     const saved = await saveDesireWorldbookData(target, data);

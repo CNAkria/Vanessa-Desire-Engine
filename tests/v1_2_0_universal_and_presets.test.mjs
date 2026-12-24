@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -143,6 +144,25 @@ const promptStore = new Map();
 const slashCommandsRun = [];
 let stQuietCalls = 0;
 
+const eventListeners = new Map();
+const stEventSource = {
+    on(evt, fn) {
+        if (!evt || typeof fn !== 'function') return;
+        if (!eventListeners.has(evt)) eventListeners.set(evt, []);
+        eventListeners.get(evt).push(fn);
+    },
+    off(evt, fn) {
+        if (!eventListeners.has(evt)) return;
+        eventListeners.set(evt, eventListeners.get(evt).filter(f => f !== fn));
+    },
+    removeListener(evt, fn) { this.off(evt, fn); },
+    async emit(evt, ...args) {
+        for (const fn of [...(eventListeners.get(evt) || [])]) {
+            await fn(...args);
+        }
+    },
+};
+
 const stContext = {
     name1: '玩家主角',
     name2: '塞拉菲娜',
@@ -162,6 +182,7 @@ const stContext = {
         world_info_recursive: false,
         world_info_max_recursion_steps: 1,
     },
+    worldInfoCache: new Map(),
     worldNames: ['玩家自带世界书_A', 'Sigea — 色情指导总库'],
     extension_prompt_types: { IN_CHAT: 1, AFTER_MAIN: 2 },
     extension_prompt_roles: { SYSTEM: 0 },
@@ -171,6 +192,9 @@ const stContext = {
     async generateQuietPrompt(arg) {
         stQuietCalls++;
         const prompt = typeof arg === 'string' ? arg : (arg?.quietPrompt || '');
+        if (prompt.includes('<vde_state_patch>')) {
+            return '<vde_state_patch>{"character":"塞拉菲娜","mood":"主连接同步微怔","defenseDelta":-3}</vde_state_patch>';
+        }
         if (prompt.includes('<sigea_choices>')) {
             return '<sigea_choices>\n1. 顺势坐在她身旁。\n</sigea_choices>';
         }
@@ -184,8 +208,14 @@ const stContext = {
     saveMetadataDebounced() {},
     saveChatDebounced() {},
     getRequestHeaders() { return { 'X-CSRF-Token': 'mock-token' }; },
-    eventSource: { on() {}, off() {}, emit() {} },
-    event_types: { WORLDINFO_UPDATED: 'worldinfo_updated' },
+    eventSource: stEventSource,
+    event_types: {
+        WORLDINFO_UPDATED: 'worldinfo_updated',
+        CHAT_CHANGED: 'chat_changed',
+        GENERATION_ENDED: 'generation_ended',
+        GENERATE_BEFORE_COMBINE_PROMPTS: 'generate_before_combine_prompts',
+        CHAT_COMPLETION_PROMPT_READY: 'chat_completion_prompt_ready',
+    },
 };
 
 const jqueryTriggers = [];
@@ -217,6 +247,7 @@ const composerMod = await import('../modules/desire_prompt_composer.js');
 const workspaceMod = await import('../modules/desire_workspace_ui.js');
 const fcMod = await import('../modules/fast_channel.js');
 const assistantMod = await import('../modules/assistant_manager.js');
+const eventsMod = await import('../modules/events.js');
 
 engineMod.registerOptionPackApplier((packId) => fcMod.applyOptionPresetPack(packId));
 
@@ -443,10 +474,10 @@ await runGate(3, '跨宿主内置世界书热升级 (14,209→15,677)、双路�
     };
 
     try {
-        wbBridgeMod.clearDesireWorldbookCache();
+        wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
         const prov = await wbBridgeMod.ensureBuiltinWorldbookProvisioned({ force: true });
         assert.equal(prov.ok, true);
-        assert.ok(seenGzUrl.includes('?v=1.2.1'), `Builtin gz URL must carry cache-busting ?v=1.2.1, got ${seenGzUrl}`);
+        assert.ok(seenGzUrl.includes('?v=1.2.2'), `Builtin gz URL must carry cache-busting ?v=1.2.2, got ${seenGzUrl}`);
         assert.equal(seenGzCache, 'no-store', 'Builtin gz fetch must specify cache: no-store');
         assert.equal(prov.upgraded, true, 'Old 14,209-entry book MUST trigger automatic hot-upgrade');
         assert.equal(Object.keys(hostBook.entries).length, 15677, 'Upgraded host book MUST contain exact 15,677 entries');
@@ -542,7 +573,7 @@ await runGate(5, '情话 6.4.3 FLIRT_643_TOKEN_UID_MAP 后端直推解析与 @D2
         return { ok: false, status: 404 };
     };
     try {
-        wbBridgeMod.clearDesireWorldbookCache();
+        wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
         wbBridgeMod.setDetectedBookForTest(wbBridgeMod.BUILTIN_WORLDBOOK_NAME, true);
         const resolved = await engineMod.DesireEngine.refreshActiveFlirt643Content();
         assert.equal(resolved.ok, true);
@@ -630,7 +661,7 @@ await runGate(7, '当楼重刷 / Swipe / 删楼快照精准回滚与全局成就
     assert.equal(statsS0.creampieCount, 1);
     assert.equal(chestS0, 15);
 
-    // Re-roll same floor 0 to Swipe 1 (peaceful text) -> MUST restore baseline (0) first, NEVER stack to 2!
+    // Re-roll same floor 0 to Swipe 1 (peaceful text) -> MUST restore baseline (0) first, NEVER stack to 2
     await engineMod.DesireEngine.onFloorGenerated(0, 1, '她只是静静望向窗外飘落的细雨与街灯，神情平静而温和地泡了杯红茶。');
     assert.equal(engineMod.DesireEngine.getChatStatCounters().sexCount, 0, 'Re-rolling floor 0 to peaceful swipe 1 must NOT keep swipe 0 sexCount');
     assert.equal(engineMod.ensureCharacterDossier('塞拉菲娜').hotzones.chest.dev, 0, 'Re-rolling floor 0 must restore pre-floor hotzone baseline');
@@ -644,7 +675,7 @@ await runGate(7, '当楼重刷 / Swipe / 删楼快照精准回滚与全局成就
     engineMod.DesireEngine.handleFloorDeleted(0);
     assert.equal(engineMod.DesireEngine.getChatStatCounters().sexCount, 0, 'Deleting floor 0 must roll back stats to pre-floor baseline');
 
-    // Re-apply on chat_iso_A then switch to chat_iso_B -> chat stats & dossier isolated, global achievement preserved!
+    // Re-apply on chat_iso_A then switch to chat_iso_B -> chat stats & dossier isolated, global achievement preserved
     await engineMod.DesireEngine.onFloorGenerated(0, 0, '她低声喘息着迎来高潮迭起与炽热内射，整个人瘫软在怀中。');
     assert.equal(engineMod.DesireEngine.getChatStatCounters().sexCount, 1);
     stContext.chatId = 'chat_iso_B';
@@ -984,6 +1015,254 @@ await runGate(11, 'v1.2.1 后置权威覆盖与 Prefill 保护、V9 零额外注
     }
 });
 
+// Gate 12: v1.2.2 Deep Backend & Built-in 15,677-Entry Worldbook Full Closure Gate (13 Invariants)
+await runGate(12, 'v1.2.2 后端与世界书 13 项深水区回归门禁 (缓存保留/0ms写回/动态预算/短输入/断流护队/C2递归/防双计次/世界书校准)', async () => {
+    const de = engineMod.getDesireState();
+    const gzPath = path.join(rootDir, 'assets', 'vanessa_builtin_worldbook_v1_1.json.gz');
+    const rawBook = JSON.parse(zlib.gunzipSync(fs.readFileSync(gzPath)).toString('utf8'));
+    const entries = rawBook.entries;
+
+    // 12.1 Built-in .json.gz & v10_4_registry.js compiled invariants
+    assert.equal(registryMod.V10_4_META.schemaVersion, '1.2.2-vanessa-universal-builtin');
+    const constWithDelay = Object.values(entries).filter(e => e && e.constant === true && e.delayUntilRecursion);
+    assert.equal(constWithDelay.length, 0, 'Zero constant entries may retain truthy delayUntilRecursion');
+    assert.equal(entries['4958'].delayUntilRecursion, false, 'UID 4958 must clear delayUntilRecursion');
+    assert.equal(entries['4959'].delayUntilRecursion, false, 'UID 4959 must clear delayUntilRecursion');
+    assert.equal(Boolean(entries['4958'].extensions?.delay_until_recursion), false);
+    assert.equal(Boolean(entries['4959'].extensions?.delay_until_recursion), false);
+    assert.ok(String(entries['6318'].content || '').includes('以此检验角色何时'), 'UID 6318 wording must be purified');
+    assert.equal(String(entries['6318'].content || '').includes('以此测试角色何时'), false);
+
+    // Suite calibrations: C1, C2, A3, A7, B5_foot_orifice, B6_beastmen_society, B8, B7, B6_bnwo_world
+    assert.equal(registryMod.SYSTEM_SUITES_14.C1_v211_director_347.coreUids.includes(14920), true, 'C1 coreUids must include 14920');
+    assert.equal(registryMod.SYSTEM_SUITES_14.C1_v211_director_347.coreUids.includes(15266), false, 'C1 coreUids must exclude 15266');
+    assert.equal(registryMod.SYSTEM_SUITES_14.C2_flirt_643_router.coreUids.length, 706, 'C2 coreUids must include all 706 bracket-token entries');
+    assert.deepEqual(registryMod.SYSTEM_SUITES_14.A7_peach_luck_dice.coreUids, [9438], 'A7 coreUids must be strictly [9438]');
+    assert.equal(registryMod.SYSTEM_SUITES_14.B5_foot_orifice.coreUids.includes(4110), true, 'B5_foot_orifice coreUids must include 4110');
+    assert.equal(registryMod.SYSTEM_SUITES_14.B6_beastmen_society.coreUids.includes(15343), false, 'B6_beastmen_society coreUids must exclude 15343');
+    assert.equal((entries['15343'].key || []).includes('妈'), false, 'UID 15343 keys must exclude generic word 妈');
+    assert.equal((entries['15343'].key || []).includes('妈妈'), false, 'UID 15343 keys must exclude generic word 妈妈');
+    assert.equal(entries['15871'].constant, true, 'BNWO zero-key substantial sub-module 15871 must be constant: true');
+    assert.equal(entries['15871'].disable, true, 'BNWO sub-module 15871 must stay disable: true by default');
+    assert.equal(registryMod.SYSTEM_SUITES_14.B6_bnwo_world.coreUids.includes(15843), false, 'BNWO divider 15843 must not enter coreUids');
+    assert.equal((entries['15994'].key || []).includes('混混'), false, 'UID 15994 must remove generic trigger 混混');
+    assert.equal((entries['15994'].key || []).includes('流氓'), false, 'UID 15994 must remove generic trigger 流氓');
+    assert.equal(registryMod.SYSTEM_SUITES_14.B8_horny_ghost_1130.coreUids.includes(15377), false, 'B8 coreUids must exclude 2nd-person 15377');
+    assert.equal(registryMod.SYSTEM_SUITES_14.B7_xiuse_society.coreUids.includes(15361), false, 'B7 coreUids must exclude optional prose 15361');
+    assert.ok(Array.isArray(registryMod.SYSTEM_SUITES_14.B8_horny_ghost_1130.mutexPairs) && registryMod.SYSTEM_SUITES_14.B8_horny_ghost_1130.mutexPairs.length >= 1);
+    assert.ok(Array.isArray(registryMod.SYSTEM_SUITES_14.B7_xiuse_society.mutexPairs) && registryMod.SYSTEM_SUITES_14.B7_xiuse_society.mutexPairs.length >= 2);
+
+    // 12.2 A3_ntr_progression inevitable variant switch -> [9578, 9579, 9580, 9581]
+    engineMod.DesireEngine.resetToV9Baseline({ immediateSync: false });
+    engineMod.DesireEngine.toggleSystemSuite('A3_ntr_progression', true, { immediateSync: false });
+    engineMod.DesireEngine.switchNtrVariant('inevitable', { immediateSync: false });
+    for (const u of [9578, 9579, 9580, 9581]) {
+        assert.equal(engineMod.DesireEngine.isUidEnabled(u), true, `A3 inevitable variant must enable UID ${u}`);
+    }
+    assert.equal(engineMod.DesireEngine.isUidEnabled(9576), false, 'A3 inevitable must disable reversible UID 9576');
+    assert.equal(engineMod.DesireEngine.isUidEnabled(9577), false, 'A3 inevitable must disable reversible UID 9577');
+
+    // 12.3 CHAT_CHANGED preserves builtin bookCache + forPrompt:true NEVER leaks 4th-wall placeholder
+    const clonedBook = JSON.parse(JSON.stringify(rawBook));
+    const hostClonedBook = JSON.parse(JSON.stringify(rawBook));
+    stContext.worldInfoCache = new Map([[wbBridgeMod.BUILTIN_WORLDBOOK_NAME, hostClonedBook]]);
+    let diskEditCalls = 0;
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+        const u = String(url);
+        if (u === '/api/worldinfo/get') {
+            const { name } = JSON.parse(init?.body || '{}');
+            if (name === wbBridgeMod.BUILTIN_WORLDBOOK_NAME) return { ok: true, json: async () => clonedBook };
+            return { ok: false, status: 404 };
+        }
+        if (u === '/api/worldinfo/edit') {
+            diskEditCalls++;
+            return { ok: true, json: async () => ({ ok: true }) };
+        }
+        if (u.includes('vanessa_builtin_worldbook_v1_1.json.gz')) {
+            return new Response(fs.readFileSync(gzPath), { status: 200 });
+        }
+        return { ok: false, status: 404 };
+    };
+
+    try {
+        wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
+        wbBridgeMod.setDetectedBookForTest(wbBridgeMod.BUILTIN_WORLDBOOK_NAME, true);
+        await wbBridgeMod.fetchDesireWorldbook(wbBridgeMod.BUILTIN_WORLDBOOK_NAME, { forceRefresh: true });
+        assert.equal(wbBridgeMod.hasCachedDesireWorldbook(wbBridgeMod.BUILTIN_WORLDBOOK_NAME), true);
+
+        // CHAT_CHANGED calls clearDesireWorldbookCache() (default resetBinding=false) -> MUST preserve builtin bookCache
+        wbBridgeMod.clearDesireWorldbookCache();
+        assert.equal(wbBridgeMod.hasCachedDesireWorldbook(wbBridgeMod.BUILTIN_WORLDBOOK_NAME), true, 'CHAT_CHANGED cache clear must retain builtin bookCache');
+
+        // 4th-wall offline placeholder must NEVER leak when forPrompt === true
+        wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
+        stContext.worldInfoCache = new Map();
+        const promptSafeSummary = wbBridgeMod.resolveEntriesSummaryByUidsSync([999999, 14003], { maxChars: 1200, forPrompt: true });
+        assert.equal(promptSafeSummary.includes('该词条已集成于内置主世界书'), false, 'forPrompt:true must NEVER output 4th-wall placeholder text');
+
+        // Re-load live bookCache & host worldInfoCache -> test 0ms synchronous .disable update + flushPendingWorldbookWrites
+        stContext.worldInfoCache = new Map([[wbBridgeMod.BUILTIN_WORLDBOOK_NAME, hostClonedBook]]);
+        wbBridgeMod.setDetectedBookForTest(wbBridgeMod.BUILTIN_WORLDBOOK_NAME, true);
+        await wbBridgeMod.fetchDesireWorldbook(wbBridgeMod.BUILTIN_WORLDBOOK_NAME, { forceRefresh: true });
+        clonedBook.entries['15268'].disable = true;
+        hostClonedBook.entries['15268'].disable = true;
+        const debouncedPromise = wbBridgeMod.batchSetUidsEnabled({ '15268': true }, { immediate: false });
+        // 0ms BEFORE timer fires: both caches must ALREADY have disable === false
+        assert.equal(clonedBook.entries['15268'].disable, false, 'batchSetUidsEnabled must update bookCache .disable synchronously at 0ms');
+        assert.equal(hostClonedBook.entries['15268'].disable, false, 'batchSetUidsEnabled must update ctx.worldInfoCache .disable synchronously at 0ms');
+        const beforeFlushCalls = diskEditCalls;
+        await wbBridgeMod.flushPendingWorldbookWrites();
+        await debouncedPromise;
+        assert.ok(diskEditCalls > beforeFlushCalls, 'flushPendingWorldbookWrites must persist 0ms-flipped entries to disk');
+
+        // 12.4 Dynamic budget expansion: 4 alternate worldviews (15268, 15269, 15271, 15272) complete without truncation
+        engineMod.DesireEngine.resetToV9Baseline({ immediateSync: false });
+        for (const u of [15268, 15269, 15271, 15272]) {
+            engineMod.DesireEngine.toggleUid(u, true, { immediateSync: false });
+        }
+        const auth4 = composerMod.composeActiveAuthorityPrompt();
+        assert.ok(auth4.includes('新时代女德') && auth4.includes('</女德>'), 'Authority block must include full 15268');
+        assert.ok(auth4.includes('母异兽') && auth4.includes('</母异兽>'), 'Authority block must include full 15269');
+        assert.ok(auth4.includes('超高校级的帅气') && auth4.includes('</帅气>'), 'Authority block must include full 15271');
+        assert.ok(auth4.includes('受精世界观') && auth4.includes('确保未来仍能怀上其正式丈夫的孩子'), '4th worldview 15272 must remain completely intact without truncation');
+
+        // 12.5 Paradox lucid_anomaly_cage wording & conflict alerts (lucid + 15268 AND >=3 worldviews)
+        engineMod.DesireEngine.setParadoxSim({ enabled: true, mode: 'lucid_anomaly_cage' });
+        const d0Lucid = composerMod.composeGuardLayerD0();
+        assert.ok(d0Lucid.includes('100% 即刻客观生效、不得被弱化或推迟'), 'lucid_anomaly_cage D0 must clarify immediate objective enactment');
+        const conflicts = engineMod.DesireEngine.detectActiveConflicts();
+        assert.ok(conflicts.some(c => c.text.includes('清醒规则囚笼态') && c.text.includes('无缝常识覆写态')), 'detectActiveConflicts must warn on lucid_anomaly_cage + 15268');
+        assert.ok(conflicts.some(c => c.text.includes('独立架空世界观') && c.text.includes('自动扩容')), 'detectActiveConflicts must warn when >=3 worldviews active');
+
+        // 12.6 Short user input "继续" + prior floor with stripped <!-- [IDE_AST_TRACE] + only 9404 enabled
+        engineMod.DesireEngine.resetToV9Baseline({ immediateSync: false });
+        engineMod.DesireEngine.setPromptAnchorMode('chat_tail');
+        engineMod.DesireEngine.toggleUid(9404, true, { immediateSync: false });
+        stContext.chat = [
+            { name: '塞拉菲娜', is_user: false, is_system: false, swipe_id: 0, mes: '<!-- [IDE_AST_TRACE] raw header -->她端起红茶轻轻吹散热气。', extra: {} },
+            { name: '玩家主角', is_user: true, is_system: false, swipe_id: 0, mes: '继续', extra: {} },
+        ];
+        const shortInputEvt = {
+            dryRun: false,
+            chat: [
+                { role: 'system', content: '预设顶层系统设定' },
+                { role: 'assistant', content: '她端起红茶轻轻吹散热气。' },
+                { role: 'user', content: '<user_input>继续</user_input>' },
+                { role: 'system', content: '后置默认文风：清淡克制防越界。' },
+                { role: 'assistant', content: '<content>' },
+            ],
+        };
+        const shortRes = composerMod.applyPostHistoryAuthorityOnPromptReady(shortInputEvt);
+        assert.equal(shortRes.injected, true, 'Short user input "继续" with only 9404 enabled must still inject <vde_active_authority>');
+        assert.equal(shortInputEvt.chat.at(-1).content, '<content>', 'Trailing prefill must remain untouched at tail');
+
+        // 12.7 C2 updateFlirt643State real-time refresh + setExtensionPrompt scan === true
+        engineMod.DesireEngine.resetToV9Baseline({ immediateSync: false });
+        engineMod.DesireEngine.toggleSystemSuite('C2_flirt_643_router', true, { immediateSync: false });
+        await engineMod.DesireEngine.updateFlirt643State({ style: '坏撩' });
+        assert.equal(de.flirt643State.style, '坏撩');
+        assert.ok(de._activeFlirt643ResolvedText.includes('坏撩'), 'updateFlirt643State must refresh _activeFlirt643ResolvedText immediately for 坏撩');
+        composerMod.syncDesirePrompts();
+        const d2Slot = promptStore.get(composerMod.VDE_PROMPT_KEY_STYLE_D2);
+        assert.equal(d2Slot?.scan, true, 'VDE_PROMPT_KEY_STYLE_D2 setExtensionPrompt must pass scan === true when C2 is active');
+
+        // 12.8 GENERATION_ENDED guard: empty message or <!-- [IDE_AST_TRACE] residue must NOT clear microQueue
+        eventsMod.EventManager.init(null);
+        engineMod.DesireEngine.setMicroField('flow', 'push_nsfw');
+        engineMod.DesireEngine.setMicroField('ejacSite', 'belly');
+        stContext.chat = [
+            { name: '塞拉菲娜', is_user: false, is_system: false, swipe_id: 0, mes: '', extra: {} },
+        ];
+        await stEventSource.emit(stContext.event_types.GENERATION_ENDED);
+        assert.equal(de.microQueue.flow, 'push_nsfw', 'Empty floor on GENERATION_ENDED must NOT burn microQueue');
+        assert.equal(de.microQueue.ejacSite, 'belly');
+
+        stContext.chat[0].mes = '<!-- [IDE_AST_TRACE] upstream 503 stream aborted before prose body -->';
+        await stEventSource.emit(stContext.event_types.GENERATION_ENDED);
+        assert.equal(de.microQueue.flow, 'push_nsfw', '<!-- [IDE_AST_TRACE] error floor on GENERATION_ENDED must NOT burn microQueue');
+        eventsMod.EventManager.destroy();
+
+        // 12.9 0-API purity/hotzone sync + applyStatePatch same-floor anti-double-count (NO +2 stacking)
+        engineMod.DesireEngine.resetToV9Baseline({ immediateSync: false });
+        de.apiMode = 'none';
+        stContext.chatId = 'chat_v122_dedupe';
+        stContext.chatMetadata = {};
+        stContext.chat = [
+            { name: '塞拉菲娜', is_user: false, is_system: false, swipe_id: 0, mes: '开场白。', extra: {} },
+        ];
+        engineMod.DesireEngine.resetCurrentChatStats();
+        engineMod.ensureCharacterDossier('塞拉菲娜');
+        await engineMod.DesireEngine.onFloorGenerated(0, 0, '塞拉菲娜胸口剧烈起伏，呼吸急促地在喘息与高潮痉挛中被炽热内射灌满最深处。');
+        const dAfterLocal = engineMod.ensureCharacterDossier('塞拉菲娜');
+        assert.equal(dAfterLocal.purity.intimateCount, 1, '0-API local scan must increment dossier.purity.intimateCount');
+        assert.equal(dAfterLocal.purity.creampieCount, 1, '0-API local scan must increment dossier.purity.creampieCount');
+        assert.equal(dAfterLocal.purity.orgasmCount, 1, '0-API local scan must increment dossier.purity.orgasmCount');
+        assert.ok(dAfterLocal.hotzones.chest.dev >= 2, '0-API local scan must bump mentioned hotzone dev');
+
+        // Calling applyStatePatch on the exact same floor+swipe MUST NOT double-count to 2
+        engineMod.DesireEngine.applyStatePatch(0, 0, {
+            character: '塞拉菲娜',
+            hadSex: true,
+            creampie: true,
+            orgasm: true,
+            mood: '余韵未歇',
+        });
+        assert.equal(engineMod.DesireEngine.getChatStatCounters().sexCount, 1, 'Same-floor applyStatePatch must NOT double-count sexCount to 2');
+        assert.equal(engineMod.DesireEngine.getChatStatCounters().creampieCount, 1, 'Same-floor applyStatePatch must NOT double-count creampieCount to 2');
+        assert.equal(dAfterLocal.purity.intimateCount, 1, 'Same-floor applyStatePatch must NOT double-count dossier.purity.intimateCount to 2');
+        assert.equal(dAfterLocal.purity.creampieCount, 1, 'Same-floor applyStatePatch must NOT double-count dossier.purity.creampieCount to 2');
+        assert.equal(stContext.chat[0].extra.vdeLastPatchSwipe, 0, 'applyStatePatch must mark vdeLastPatchSwipe for FastChannel dedupe');
+
+        // 12.10 FastChannel VDE-only piggyback when both colorizer & choices are OFF + standalone main-connection fallback
+        const prevFcMode = storageMod.userState.fastChannelApiMode;
+        storageMod.userState.enableProseColorizer = false;
+        storageMod.userState.enableActionChoices = false;
+        storageMod.userState.useTavernMainConnection = true;
+        storageMod.userState.fastChannelApiMode = 'dedicated';
+        storageMod.userState.fastChannelApiConfig = { apiType: 'openai', baseUrl: '', apiKey: '', model: '', temperature: 0.25 };
+        de.apiMode = 'fast_channel';
+        de.enabledSystems.A3_ntr_progression = true;
+        stContext.chat = [
+            { name: '塞拉菲娜', is_user: false, is_system: false, swipe_id: 0, mes: '塞拉菲娜收起手机轻笑一声，眼神微微闪躲着避开了你的视线。', extra: {} },
+        ];
+        fcMod.FastChannel.clearCompletedFloors();
+        const beforeFcQuiet = stQuietCalls;
+        const fcRes = await fcMod.FastChannel.runForFloor(0, { mode: 'both', force: false });
+        assert.ok(fcRes && stQuietCalls === beforeFcQuiet + 1, 'FastChannel must still run when colorizer & choices are OFF if VDE fast_channel piggyback is enabled');
+        assert.equal(stContext.chat[0].extra.vdeLastPatchSwipe, 0, 'VDE-only FastChannel run must apply state patch & stamp vdeLastPatchSwipe');
+
+        const standaloneMain = await engineMod.DesireEngine.callStandaloneStatePatchApi('她垂眸轻叹，指尖攥紧了裙摆。');
+        assert.equal(standaloneMain.ok, true, 'callStandaloneStatePatchApi must support useTavernMainConnection fallback');
+        assert.equal(standaloneMain.viaMainConnection, true);
+
+        // Restore universal flags
+        storageMod.userState.fastChannelApiMode = prevFcMode;
+        storageMod.userState.enableProseColorizer = true;
+        storageMod.userState.enableActionChoices = true;
+        storageMod.userState.useTavernMainConnection = false;
+
+        // 12.11 Hot-upgrade 1.2.1 -> 1.2.2 aligns enabled suites' coreUids & disables demoted UIDs
+        clonedBook.extensions = { vde_builtin_version: '1.2.1' };
+        de.enabledSystems.C1_v211_director_347 = true;
+        de.uidStates['14920'] = false;
+        de.uidStates['15266'] = true;
+        de.uidStates['15343'] = true;
+        wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
+        const hotRes = await wbBridgeMod.ensureBuiltinWorldbookProvisioned({ force: false });
+        assert.equal(hotRes.ok, true);
+        assert.equal(hotRes.upgraded, true, '1.2.1 -> 1.2.2 version bump must trigger hot-upgrade with upgraded: true');
+        assert.equal(de.uidStates['14920'], true, 'Hot-upgrade must align active C1 core UID 14920 to enabled');
+        assert.equal(de.uidStates['15266'], false, 'Hot-upgrade must disable newly demoted UID 15266');
+        assert.equal(de.uidStates['15343'], false, 'Hot-upgrade must disable newly demoted UID 15343');
+    } finally {
+        globalThis.fetch = prevFetch;
+        storageMod.userState.enableProseColorizer = true;
+        storageMod.userState.enableActionChoices = true;
+        storageMod.userState.useTavernMainConnection = false;
+    }
+});
+
 const failed = results.filter(r => !r.ok);
-console.log(`\n=== Vanessa Desire Engine v1.2.1 Universal & Presets Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
+console.log(`\n=== Vanessa Desire Engine v1.2.2 Universal & Presets Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
 if (failed.length > 0) process.exit(1);

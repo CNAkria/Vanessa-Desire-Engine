@@ -767,14 +767,17 @@ export const FastChannel = {
         const enabledSlots = getOptionSlots().filter(s => s.enabled);
         const choicesAllowed = userState.enableActionChoices !== false && enabledSlots.length > 0;
         const missingChoicesOnFloor = !Array.isArray(existing?.choices) || existing.choices.length === 0;
-        // Unified guarantee: even if caller passed mode='colorize', upgrade to include choices whenever choices are enabled & missing or forced!
+        // Unified guarantee: even if caller passed mode='colorize', upgrade to include choices whenever choices are enabled & missing or forced
         const wantChoices = choicesAllowed && (
             mode === 'both' ||
             mode === 'choices' ||
             (mode === 'colorize' && (force || missingChoicesOnFloor))
         );
+        const wantVdePatch = typeof DesireEngine.shouldPiggybackFastChannel === 'function'
+            ? DesireEngine.shouldPiggybackFastChannel()
+            : false;
 
-        if (!wantColorize && !wantChoices) return null;
+        if (!wantColorize && !wantChoices && !wantVdePatch) return null;
 
         const apiConfig = resolveFastChannelApiConfig();
         const canUseMainConn = userState.useTavernMainConnection === true
@@ -783,18 +786,20 @@ export const FastChannel = {
             return null;
         }
 
+        const hasPatchNow = !wantVdePatch || String(msg.extra?.vdeLastPatchSwipe ?? '') === String(swipeId);
+
         // Strict dedupe lock: skip if already completed or in-flight for this chatKey:mesId:swipeId unless forced
         if (!force && this.completedFloorKeys.has(floorScopeKey)) {
             const hasSpansNow = !wantColorize || Array.isArray(existing?.spans);
             const hasChoicesNow = !wantChoices || (Array.isArray(existing?.choices) && existing.choices.length > 0);
-            if (hasSpansNow && hasChoicesNow) {
+            if (hasSpansNow && hasChoicesNow && hasPatchNow) {
                 return existing || null;
             }
         }
         if (!force && existing && existing.annotatedHash === proseHash) {
             const hasSpans = !wantColorize || Array.isArray(existing.spans);
             const hasChoices = !wantChoices || (Array.isArray(existing.choices) && existing.choices.length > 0);
-            if (hasSpans && hasChoices) {
+            if (hasSpans && hasChoices && hasPatchNow) {
                 this.completedFloorKeys.add(floorScopeKey);
                 return existing;
             }
@@ -807,7 +812,7 @@ export const FastChannel = {
 
         const statusLabel = wantColorize && wantChoices
             ? '⚡ 正在解析台词着色与行动选项…'
-            : (wantColorize ? '🎨 正在解析角色台词着色…' : '🔄 正在生成行动选项…');
+            : (wantColorize ? '🎨 正在解析角色台词着色…' : (wantChoices ? '🔄 正在生成行动选项…' : '🦋 正在同步欲望引擎状态…'));
         this.notifyStatus({ busy: true, mesId: idx, swipeId, mode, label: statusLabel });
 
         let lastErrText = '';

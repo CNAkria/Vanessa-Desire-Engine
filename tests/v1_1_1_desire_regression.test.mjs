@@ -1,4 +1,4 @@
-// tests/v1_1_1_desire_regression.test.mjs — Comprehensive regression suite for Vanessa Desire Engine v1.2.1
+// tests/v1_1_1_desire_regression.test.mjs — Comprehensive regression suite for Vanessa Desire Engine v1.2.2
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -226,7 +226,7 @@ async function runGate(idx, title, fn) {
     }
 }
 
-console.log('=== Vanessa Desire Engine v1.2.1 Comprehensive Regression Suite ===');
+console.log('=== Vanessa Desire Engine v1.2.2 Comprehensive Regression Suite ===');
 
 // Gate 01: Full JS syntax check
 await runGate(1, '全仓所有 .js 文件 node --check 语法零报错校验', () => {
@@ -282,7 +282,7 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.2.1');
+    assert.equal(manifest.version, '1.2.2');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
@@ -390,7 +390,7 @@ await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独�
     };
 
     try {
-        wbBridgeMod.clearDesireWorldbookCache();
+        wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
         wbBridgeMod.setDetectedBookForTest('NSFW世界书_终极五骨架重构版_v10', true);
 
         // A2 Stealth Cuckold: all 24 core ON, all 24 OFF
@@ -526,7 +526,7 @@ await runGate(6, '内置世界书 11×50 分闸词条分页阅读、原地保存
     };
 
     try {
-        wbBridgeMod.clearDesireWorldbookCache();
+        wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
         wbBridgeMod.setDetectedBookForTest('NSFW世界书_终极五骨架重构版_v10', true);
 
         const listed = await wbBridgeMod.listDesireWorldbookEntries({ l2Token: '⟦L2_2_1⟧', page: 1, pageSize: 25 });
@@ -867,7 +867,7 @@ await runGate(12, 'Purifier 尾随折叠块救援与机读标签剥离 + 离线�
     const prevFetch = globalThis.fetch;
     globalThis.fetch = async () => ({ ok: false, status: 503 });
     try {
-        wbBridgeMod.clearDesireWorldbookCache();
+        wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
         wbBridgeMod.setDetectedBookForTest('', false);
         const prov = await wbBridgeMod.ensureBuiltinWorldbookProvisioned();
         assert.equal(prov.ok, true);
@@ -890,5 +890,5 @@ await runGate(12, 'Purifier 尾随折叠块救援与机读标签剥离 + 离线�
 });
 
 const failed = results.filter(r => !r.ok);
-console.log(`\n=== Vanessa Desire Engine v1.2.1 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
+console.log(`\n=== Vanessa Desire Engine v1.2.2 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
 if (failed.length > 0) process.exit(1);

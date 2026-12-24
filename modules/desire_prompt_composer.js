@@ -1,4 +1,4 @@
-// modules/desire_prompt_composer.js — Four-layer depth-pinned extension prompt stack & Post-History Authority (v1.2.1)
+// modules/desire_prompt_composer.js — Four-layer depth-pinned extension prompt stack & Post-History Authority (v1.2.2)
 // Supports dynamic output container sniffing, Vanessa Paradox Simulation, persistent Darkweb items,
 // canonical state snapshot, target scope lock, direct Flirt 6.4.3 injection & prefill-safe CHAT_COMPLETION_PROMPT_READY authority.
 
@@ -149,7 +149,7 @@ export function composeGuardLayerD0() {
     } else if (simActive) {
         const mode = de.paradoxSim?.mode === 'lucid_anomaly_cage' ? 'lucid_anomaly_cage' : 'common_sense_override';
         const modeText = mode === 'lucid_anomaly_cage'
-            ? '【清醒规则囚笼态】：场上核心角色完整保留原本正常的道德观念、自尊心与羞耻感，清楚意识到当前出现的新规则极其荒谬越界，却受制于不可违逆的物理或社会新铁律而被迫执行或承受，重点刻画三观抗拒与现实妥协之间的剧烈心理挣扎。'
+            ? '【清醒规则囚笼态】：所有已开启模拟/架空世界观的物理法则、生理机制、社会制度与周围环境常态必须在当前场景中 100% 即刻客观生效、不得被弱化或推迟；清醒囚笼态仅保留主角或核心女主的原有羞耻感与内心认知摩擦，重点刻画三观抗拒与不可违逆的新铁律之间的剧烈心理挣扎。'
             : '【常识无缝篡改态】：场上角色将已启用的架空世界观与社会法则视作自古以来天经地义的日常公理，但 100% 完整保留其原本的人格傲气、说话习惯、底色性格与对 {{user}} 的原有关系记忆；唯有 {{user}} 本人保持对常识畸变的清醒认知，借此形成强烈反差张力。';
         lines.push(`<vanessa_paradox_simulation mode="${mode}">\n${modeText}\n【场外静默硬锁】：高维模拟机制仅作为底层世界法则在场外幕后生效，严禁在正文中召唤任何场外神明、系统提示音或高维观测者角色乱入抢戏。\n</vanessa_paradox_simulation>`);
     }
@@ -488,8 +488,15 @@ export function composeActiveAuthorityPrompt() {
         }
     }
 
-    if (targetUids.length > 0) {
-        const resolvedRules = resolveEntriesSummaryByUidsSync(targetUids, { maxChars: 2200, perEntryChars: 760 });
+    const uniqueTargetUids = [...new Set(targetUids.map(Number).filter(Number.isFinite))];
+    if (uniqueTargetUids.length > 0) {
+        const perEntryChars = 1500;
+        const dynamicMaxChars = Math.min(9000, Math.max(2600, uniqueTargetUids.length * 1450));
+        const resolvedRules = resolveEntriesSummaryByUidsSync(uniqueTargetUids, {
+            maxChars: dynamicMaxChars,
+            perEntryChars,
+            forPrompt: true,
+        });
         if (resolvedRules) {
             sections.push(`【操作者显式选定细则直推（压过预设默认风格与常规保守阈值）】：\n${resolvedRules}`);
         }
@@ -509,7 +516,7 @@ export function composeActiveAuthorityPrompt() {
                 .filter(u => Number.isFinite(u) && Boolean(uidStates[String(u)])),
         ];
         const ewExtra = ewActiveUids.length > 0
-            ? `\n${resolveEntriesSummaryByUidsSync(ewActiveUids, { maxChars: 900, perEntryChars: 360 })}`
+            ? `\n${resolveEntriesSummaryByUidsSync(ewActiveUids, { maxChars: 900, perEntryChars: 360, forPrompt: true })}`
             : '';
         sections.push(`【恶女博弈系统权威基调】：维持高位女性压榨支配与心理拉扯的博弈张力，围绕玩家处境推进四色抉择与压迫感交互，严禁自动软化或消解敌对上位者的压制气场。${ewExtra}`);
     }
@@ -517,11 +524,51 @@ export function composeActiveAuthorityPrompt() {
     return `<vde_active_authority>\n${sections.join('\n\n')}\n</vde_active_authority>`;
 }
 
+function stripMetaBlocksForAnchor(raw) {
+    return String(raw || '')
+        .replace(/<!--[\s\S]*?-->/g, ' ')
+        .replace(/<(?:thinking|think|thought)\b[^>]*>[\s\S]*?<\/(?:thinking|think|thought)>/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function stripWrapperTagsForShortMatch(raw) {
+    return stripMetaBlocksForAnchor(raw)
+        .replace(/<\/?[a-zA-Z][^>]*>/g, ' ')
+        .replace(/【(?:LAST_USER_INPUT|HISTORICAL_USER_INPUT)】/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function hasEnabledPostHistoryPromptOrder(ctx) {
+    const orders = ctx?.chatCompletionSettings?.prompt_order;
+    if (!Array.isArray(orders) || orders.length === 0) return false;
+    const activeGroup = orders.find(g => Number(g?.character_id) === 100001) || orders[orders.length - 1];
+    const orderList = Array.isArray(activeGroup?.order) ? activeGroup.order : [];
+    const chatHistIdx = orderList.findIndex(item => item?.identifier === 'chatHistory');
+    if (chatHistIdx < 0 || chatHistIdx >= orderList.length - 1) return false;
+
+    const promptsArr = Array.isArray(ctx?.chatCompletionSettings?.prompts) ? ctx.chatCompletionSettings.prompts : [];
+    const promptById = new Map(promptsArr.map(p => [p?.identifier, p]));
+    for (let i = chatHistIdx + 1; i < orderList.length; i++) {
+        const item = orderList[i];
+        if (!item || item.enabled === false) continue;
+        const pDef = promptById.get(item.identifier);
+        if (pDef && pDef.enabled === false) continue;
+        if (pDef) {
+            if (String(pDef.content || '').trim().length > 0) return true;
+        } else if (item.identifier && item.identifier !== 'jailbreak') {
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
  * Prefill-safe post-history authority injection on SillyTavern CHAT_COMPLETION_PROMPT_READY.
  * - Idempotent: strips any prior <vde_active_authority> message before recalculating.
  * - Preserves trailing assistant prefills, trailing IDE ToolCall protocol groups, and short [user, assistant] prefill handshake pairs.
- * - Injects ONLY when explicit overrides exist AND (promptAnchorMode === 'post_history' OR preset appended post-history rules after chatAnchorIdx).
+ * - Injects ONLY when explicit overrides exist AND (promptAnchorMode === 'post_history' OR preset appended post-history rules after chatAnchorIdx / chatHistory).
  * - Always updates DesireEngine.lastPromptTelemetry regardless of injection.
  */
 export function applyPostHistoryAuthorityOnPromptReady(eventData) {
@@ -569,15 +616,19 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
         }
     }
 
-    // 3. Locate chatAnchorIdx (<vde_guard_d0>, <vde_style_d2>, or latest real ctx.chat message snippet)
+    // 3. Locate chatAnchorIdx (<vde_guard_d0>, <vde_style_d2>, short latest user input, or comment/thinking-stripped latest real ctx.chat snippet)
     let chatAnchorIdx = -1;
     const ctx = getSTContext();
     let latestRealSnippet = '';
+    let latestShortUserMsg = '';
     const ctxChat = Array.isArray(ctx?.chat) ? ctx.chat : [];
     for (let i = ctxChat.length - 1; i >= 0; i--) {
         const m = ctxChat[i];
         if (!m || m.is_system) continue;
-        const txt = String(m.mes || '').replace(/\s+/g, ' ').trim();
+        const txt = stripMetaBlocksForAnchor(m.mes || '');
+        if (!latestShortUserMsg && m.is_user && txt.length >= 1 && txt.length <= 5) {
+            latestShortUserMsg = txt;
+        }
         if (txt.length >= 6) {
             latestRealSnippet = txt.slice(0, Math.min(24, txt.length));
             break;
@@ -590,7 +641,14 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
             chatAnchorIdx = i;
             break;
         }
-        if (latestRealSnippet && content.replace(/\s+/g, ' ').includes(latestRealSnippet)) {
+        if (latestShortUserMsg && chat[i]?.role === 'user') {
+            const plainUser = stripWrapperTagsForShortMatch(content);
+            if (plainUser === latestShortUserMsg || plainUser.includes(latestShortUserMsg)) {
+                chatAnchorIdx = i;
+                break;
+            }
+        }
+        if (latestRealSnippet && stripMetaBlocksForAnchor(content).includes(latestRealSnippet)) {
             chatAnchorIdx = i;
             break;
         }
@@ -599,7 +657,12 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
     const de = getDesireState();
     const authorityText = composeActiveAuthorityPrompt();
     const hasPostHistoryBlocks = chatAnchorIdx >= 0 && (insertIdx - chatAnchorIdx) > 1;
-    const authorityInjected = Boolean(authorityText) && (de.promptAnchorMode === 'post_history' || hasPostHistoryBlocks);
+    const hasPostHistoryByOrder = hasEnabledPostHistoryPromptOrder(ctx);
+    const authorityInjected = Boolean(authorityText) && (
+        de.promptAnchorMode === 'post_history' ||
+        hasPostHistoryBlocks ||
+        hasPostHistoryByOrder
+    );
 
     if (authorityInjected) {
         chat.splice(insertIdx, 0, { role: 'system', content: authorityText });
@@ -636,9 +699,10 @@ export function syncDesirePrompts() {
         // keep D0 & D2 in IN_CHAT so assistant prefills are never broken, and let CHAT_COMPLETION_PROMPT_READY handle post-history authority.
         const inChatPos = ctx.extension_prompt_types?.IN_CHAT ?? 1;
         const role = ctx.extension_prompt_roles?.SYSTEM ?? 0;
+        const scanD2 = Boolean(de.enabledSystems?.C2_flirt_643_router && d2Text);
         try {
             ctx.setExtensionPrompt(VDE_PROMPT_KEY_GUARD_D0, d0Text, inChatPos, 0, false, role);
-            ctx.setExtensionPrompt(VDE_PROMPT_KEY_STYLE_D2, d2Text, inChatPos, 2, false, role);
+            ctx.setExtensionPrompt(VDE_PROMPT_KEY_STYLE_D2, d2Text, inChatPos, 2, scanD2, role);
         } catch (err) {
             console.warn('[Vanessa Desire Engine] syncDesirePrompts failed:', err);
         }

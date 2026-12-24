@@ -2598,9 +2598,7 @@ export const DesireWorkspace = {
                 return;
             }
             if (t.dataset?.vdeActChange === 'flirt-quote-bank') {
-                de.flirt643State.quoteBankToken = t.value;
-                saveState();
-                DesireEngine.refreshActiveFlirt643Content().catch(() => {});
+                await DesireEngine.updateFlirt643State({ quoteBankToken: t.value });
                 rerenderBoth();
                 return;
             }
@@ -2633,16 +2631,12 @@ export const DesireWorkspace = {
                 return;
             }
             if (t.dataset?.vdeRange === 'peach') {
-                de.peachDiceChance = Math.max(0, Math.min(100, Number(t.value) || 0));
-                saveState();
+                DesireEngine.setPeachDiceChance(Number(t.value) || 0);
                 rerenderBoth();
                 return;
             }
             if (t.dataset?.vdeRange === 'corr-weight') {
-                const cw = Math.max(0, Math.min(100, Math.round(Number(t.value) || 0)));
-                de.corruptionState.cogWeight = cw;
-                de.corruptionState.bodyWeight = 100 - cw;
-                saveState();
+                DesireEngine.updateCorruptionState({ cogWeight: Number(t.value) || 0 });
                 rerenderBoth();
                 return;
             }
@@ -3163,33 +3157,32 @@ export const DesireWorkspace = {
                 return;
             }
             if (act === 'corr-stage') {
-                de.corruptionState.stage = Math.max(1, Math.min(7, Number(btn.dataset.val) || 1));
-                saveState();
+                DesireEngine.updateCorruptionState({ stage: Number(btn.dataset.val) || 1 });
                 rerenderBoth();
                 return;
             }
             if (act === 'corr-quad') {
-                de.corruptionState.rankAxis = btn.dataset.rank || 'upper';
-                de.corruptionState.intimacyAxis = btn.dataset.int || 'distant';
-                saveState();
+                DesireEngine.updateCorruptionState({
+                    rankAxis: btn.dataset.rank || 'upper',
+                    intimacyAxis: btn.dataset.int || 'distant',
+                });
                 rerenderBoth();
                 return;
             }
             if (act === 'flirt-set') {
                 const field = btn.dataset.field;
                 if (['style', 'intensity', 'talkHeat', 'corpusToken', 'quoteMode'].includes(field)) {
-                    de.flirt643State[field] = btn.dataset.val;
-                    saveState();
-                    DesireEngine.refreshActiveFlirt643Content().catch(() => {});
+                    DesireEngine.updateFlirt643State({ [field]: btn.dataset.val }).then(() => rerenderBoth()).catch(() => {});
                     rerenderBoth();
                 }
                 return;
             }
             if (act === 'flirt-mode') {
-                de.flirt643State.modeId = btn.dataset.val;
-                de.flirt643State.detailTag = '';
-                de.flirt643State.detailPrompt = '';
-                saveState();
+                DesireEngine.updateFlirt643State({
+                    modeId: btn.dataset.val,
+                    detailTag: '',
+                    detailPrompt: '',
+                }).then(() => rerenderBoth()).catch(() => {});
                 rerenderBoth();
                 return;
             }
@@ -3197,10 +3190,11 @@ export const DesireWorkspace = {
                 const modeObj = (FLIRT_643_ROUTER_SPEC?.modes || []).find(m => m.id === btn.dataset.mode);
                 const det = modeObj?.details?.[Number(btn.dataset.idx)];
                 if (det) {
-                    de.flirt643State.detailTag = de.flirt643State.detailTag === det.tag ? '' : det.tag;
-                    de.flirt643State.detailPrompt = de.flirt643State.detailTag ? det.prompt : '';
-                    saveState();
-                    DesireEngine.refreshActiveFlirt643Content().catch(() => {});
+                    const nextTag = de.flirt643State.detailTag === det.tag ? '' : det.tag;
+                    DesireEngine.updateFlirt643State({
+                        detailTag: nextTag,
+                        detailPrompt: nextTag ? det.prompt : '',
+                    }).then(() => rerenderBoth()).catch(() => {});
                     rerenderBoth();
                 }
                 return;
@@ -3214,8 +3208,7 @@ export const DesireWorkspace = {
             if (act === 'set-tempo') {
                 const tier = btn.dataset.val;
                 if (TEMPO_TIER_META[tier]) {
-                    de.tempoState = { tier, guidance: TEMPO_TIER_META[tier].desc, updatedAt: Date.now() };
-                    saveState();
+                    DesireEngine.setTempoState({ tier, guidance: TEMPO_TIER_META[tier].desc });
                     this.showLocalToast(root, `节奏棒已切换：${TEMPO_TIER_META[tier].label}`, showToast);
                     rerenderBoth();
                 }
@@ -3227,6 +3220,7 @@ export const DesireWorkspace = {
                     ? Number(btn.dataset.day) || 14
                     : ((d.cycle.day - 1 + Number(btn.dataset.delta || 0) + 28) % 28) + 1;
                 saveState();
+                DesireEngine.emitChange('cycle');
                 rerenderBoth();
                 return;
             }
@@ -3234,12 +3228,14 @@ export const DesireWorkspace = {
                 const d = ensureCharacterDossier();
                 d.cycle.protection = btn.dataset.val;
                 saveState();
+                DesireEngine.emitChange('cycle');
                 rerenderBoth();
                 return;
             }
             if (act === 'cycle-roll') {
                 const d = ensureCharacterDossier();
                 const res = runConceptionCheck(d.name);
+                DesireEngine.emitChange('cycle');
                 this.showLocalToast(root, res.conceived ? `受孕检定命中（${res.percentText}）` : `检定未命中（${res.percentText}）`, showToast);
                 rerenderBoth();
                 return;
@@ -3248,6 +3244,7 @@ export const DesireWorkspace = {
                 const d = ensureCharacterDossier();
                 d.cycle.pregnantWeeks = Math.min(40, (Number(d.cycle.pregnantWeeks) || 1) + 1);
                 saveState();
+                DesireEngine.emitChange('cycle');
                 rerenderBoth();
                 return;
             }
@@ -3256,6 +3253,7 @@ export const DesireWorkspace = {
                 d.cycle.pregnant = false;
                 d.cycle.pregnantWeeks = 0;
                 saveState();
+                DesireEngine.emitChange('cycle');
                 rerenderBoth();
                 return;
             }

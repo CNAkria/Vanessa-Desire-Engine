@@ -10,8 +10,18 @@ import { FastChannel, getFastChannelRecord } from './fast_channel.js';
 import { ProseColorizer } from './prose_colorizer.js';
 import { OptionDock } from './option_dock.js';
 import { detectLegacyPresetRendererActive } from './legacy_guard.js';
+import { purifyMessage } from './purifier.js';
+import { isErrorOrEmptyFloor } from './jailbreak.js';
 import { DesireEngine, getDesireState } from './desire_engine.js';
-import { clearDesireWorldbookCache, syncBuiltinWorldbookGlobalActivation } from './desire_worldbook_bridge.js';
+import {
+    BUILTIN_WORLDBOOK_NAME,
+    clearDesireWorldbookCache,
+    fetchDesireWorldbook,
+    flushPendingWorldbookWrites,
+    getDesireWorldbookStatus,
+    hasCachedDesireWorldbook,
+    syncBuiltinWorldbookGlobalActivation,
+} from './desire_worldbook_bridge.js';
 import { syncDesirePrompts, clearDesirePrompts, applyPostHistoryAuthorityOnPromptReady } from './desire_prompt_composer.js';
 
 export const THOUGHT_FOLD_PROMPT_KEY = 'sigea_world_thought_fold';
@@ -150,7 +160,11 @@ export const EventManager = {
                 OptionDock.mountOrUpdate();
 
                 // If swiped to an unparsed branch on the latest AI floor (e.g., Re-Roll / new swipe), trigger FastChannel automatically
-                if (userState.enableProseColorizer !== false || userState.enableActionChoices !== false) {
+                if (
+                    userState.enableProseColorizer !== false ||
+                    userState.enableActionChoices !== false ||
+                    DesireEngine.shouldPiggybackFastChannel()
+                ) {
                     const curChat = getSTContext()?.chat || [];
                     let latestAiIdx = -1;
                     for (let i = curChat.length - 1; i >= 0; i--) {
@@ -195,13 +209,21 @@ export const EventManager = {
             applyPostHistoryAuthorityOnPromptReady(eventData);
         });
 
-        // 2. Chat changed -> clear stale caches, switch per-chat isolated desire dossier, self-heal Luker topbar/wand & re-mount floors
+        // 2. Chat changed -> preserve builtin book cache, switch per-chat isolated desire dossier, self-heal Luker topbar/wand & re-mount floors
         bindSTEvent(eventTypes.CHAT_CHANGED, () => {
             this.isGenerating = false;
             clearWorldbookCache();
             clearDesireWorldbookCache();
             DesireEngine.onChatChanged();
-            syncBuiltinWorldbookGlobalActivation(getDesireState().engineMasterEnabled !== false).catch?.(() => {});
+            const masterOn = getDesireState().engineMasterEnabled !== false;
+            syncBuiltinWorldbookGlobalActivation(masterOn).catch?.(() => {});
+            if (masterOn) {
+                const wbSt = getDesireWorldbookStatus();
+                const activeBook = wbSt.bookName || wbSt.configuredBookName || BUILTIN_WORLDBOOK_NAME;
+                if (activeBook && !hasCachedDesireWorldbook(activeBook)) {
+                    fetchDesireWorldbook(activeBook, { forceRefresh: false }).catch(() => {});
+                }
+            }
             assistantManager.clearAutoEvaluatedSwipes();
             FastChannel.clearCompletedFloors();
             syncThoughtFoldPrompt();
@@ -257,43 +279,54 @@ export const EventManager = {
 
             this.ui?.injectEmbeddedDashboard?.();
 
-            if (!lastMsg.is_user && !lastMsg.is_system && lastMsg.mes) {
-                // Channel A (In-Scene Fast Channel): immediate 0ms local prepass + 260ms idempotent re-render (guards against Luker late DOM repaint) + single merged secondary API call
-                ProseColorizer.renderFloor(lastIdx);
-                OptionDock.mountOrUpdate();
-                setTimeout(() => {
-                    if (this.isMainModelStreaming()) return;
+            if (!lastMsg.is_user && !lastMsg.is_system) {
+                const rawFloorMes = String(lastMsg.mes || '');
+                const purifiedCheck = purifyMessage(rawFloorMes, { ...userState, kunlunPipeline: true });
+                const isInvalidFloor = !rawFloorMes.trim() || isErrorOrEmptyFloor(rawFloorMes, purifiedCheck);
+
+                if (!isInvalidFloor) {
+                    // Channel A (In-Scene Fast Channel): immediate 0ms local prepass + 260ms idempotent re-render (guards against Luker late DOM repaint) + single merged secondary API call
                     ProseColorizer.renderFloor(lastIdx);
                     OptionDock.mountOrUpdate();
-                }, 280);
-                if (userState.enableProseColorizer !== false || userState.enableActionChoices !== false) {
                     setTimeout(() => {
-                        FastChannel.runForFloor(lastIdx, { mode: 'both', force: false }).catch(() => {});
-                    }, 180);
-                }
+                        if (this.isMainModelStreaming()) return;
+                        ProseColorizer.renderFloor(lastIdx);
+                        OptionDock.mountOrUpdate();
+                    }, 280);
+                    if (
+                        userState.enableProseColorizer !== false ||
+                        userState.enableActionChoices !== false ||
+                        DesireEngine.shouldPiggybackFastChannel()
+                    ) {
+                        setTimeout(() => {
+                            FastChannel.runForFloor(lastIdx, { mode: 'both', force: false }).catch(() => {});
+                        }, 180);
+                    }
 
-                // Vanessa Desire Engine: burn single-turn micro queue (preserving pinned outfit/accessories) & run post-floor update
-                DesireEngine.clearMicroQueue();
-                const swipeIdForVde = getCurrentFloorSwipeId(lastIdx);
-                DesireEngine.onFloorGenerated(lastIdx, swipeIdForVde, lastMsg.mes).then(() => {
-                    syncDesirePrompts();
-                    OptionDock.mountOrUpdate();
-                }).catch(() => {});
+                    // Vanessa Desire Engine: burn single-turn micro queue ONLY on valid non-error floor & run post-floor update
+                    DesireEngine.clearMicroQueue();
+                    const swipeIdForVde = getCurrentFloorSwipeId(lastIdx);
+                    DesireEngine.onFloorGenerated(lastIdx, swipeIdForVde, rawFloorMes).then(() => {
+                        syncDesirePrompts();
+                        OptionDock.mountOrUpdate();
+                    }).catch(() => {});
 
-                // Channel B (Off-Scene / Companion Commentary): independent probabilistic roll
-                const freq = Number(userState.commentFrequency);
-                const effectiveFreq = Number.isFinite(freq) ? freq : 30;
-                if (effectiveFreq > 0 && Math.random() * 100 < effectiveFreq) {
-                    setTimeout(() => {
-                        if (typeof document !== 'undefined' && document.hidden) return;
-                        assistantManager.triggerFloorComment(lastIdx, { isAuto: true });
-                    }, 900);
+                    // Channel B (Off-Scene / Companion Commentary): independent probabilistic roll
+                    const freq = Number(userState.commentFrequency);
+                    const effectiveFreq = Number.isFinite(freq) ? freq : 30;
+                    if (effectiveFreq > 0 && Math.random() * 100 < effectiveFreq) {
+                        setTimeout(() => {
+                            if (typeof document !== 'undefined' && document.hidden) return;
+                            assistantManager.triggerFloorComment(lastIdx, { isAuto: true });
+                        }, 900);
+                    }
                 }
             }
         });
 
-        // 5. Before combine prompts -> sync thought-fold guidance, strip legacy [莉莉丝] inline tags & handle optional entity injection
-        bindSTEvent(eventTypes.GENERATE_BEFORE_COMBINE_PROMPTS, (data) => {
+        // 5. Before combine prompts -> flush any debounced worldbook writes, sync thought-fold & desire prompts, strip legacy [莉莉丝] inline tags
+        bindSTEvent(eventTypes.GENERATE_BEFORE_COMBINE_PROMPTS, async (data) => {
+            await flushPendingWorldbookWrites().catch(() => {});
             syncThoughtFoldPrompt();
             syncDesirePrompts();
             if (!data) return;
