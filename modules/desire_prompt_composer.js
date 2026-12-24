@@ -1,6 +1,6 @@
-// modules/desire_prompt_composer.js — Four-layer depth-pinned extension prompt stack (v1.2.0)
+// modules/desire_prompt_composer.js — Four-layer depth-pinned extension prompt stack & Post-History Authority (v1.2.1)
 // Supports dynamic output container sniffing, Vanessa Paradox Simulation, persistent Darkweb items,
-// canonical state snapshot, target scope lock, direct Flirt 6.4.3 injection & configurable prompt anchor.
+// canonical state snapshot, target scope lock, direct Flirt 6.4.3 injection & prefill-safe CHAT_COMPLETION_PROMPT_READY authority.
 
 import { getSTContext, userState } from './storage.js';
 import {
@@ -8,8 +8,12 @@ import {
     MICRO_DIRECTOR_CONTROLS,
     SYSTEM_SUITES_14,
     PROSE_STYLES,
+    PERSONA_VOICES,
+    FLIRT_TONES,
+    V9_DEFAULT_ENABLED_UIDS,
     FLIRT_643_ROUTER_SPEC,
 } from './desire_data/v10_4_registry.js';
+import { resolveEntriesSummaryByUidsSync } from './desire_worldbook_bridge.js';
 import {
     DesireEngine,
     getDesireState,
@@ -87,7 +91,11 @@ function buildFlirt643LockedTokens(styleName) {
 
 function hasAnyActiveSimulationSuite(de) {
     const es = de.enabledSystems || {};
-    return Object.values(SYSTEM_SUITES_14).some(s => s.tabCategory === 'simulation' && Boolean(es[s.id]));
+    if (Object.values(SYSTEM_SUITES_14).some(s => s.tabCategory === 'simulation' && Boolean(es[s.id]))) {
+        return true;
+    }
+    const b5wUids = SYSTEM_SUITES_14.B5_worldviews_802c?.allUids || [];
+    return b5wUids.some(u => Boolean(de.uidStates?.[String(u)]));
 }
 
 function hasAnyActiveMechanicsSuite(de) {
@@ -138,7 +146,7 @@ export function composeGuardLayerD0() {
     const simActive = Boolean(de.paradoxSim?.enabled) || hasAnyActiveSimulationSuite(de);
     if (de.paradoxSim?.pendingDismissNotice) {
         lines.push('<vanessa_paradox_dismiss>\n【悖论模拟收束回退令（本轮生效后即焚）】：先前的架空世界观法则覆写已彻底解除，一切社会常识、物理规律与日常秩序自然回归原世界基线。场上角色关于异常法则的短暂幻境记忆被平滑抹平淡化，无缝续接正常的原有关系与剧情脉络，不刻意解释回退原因。\n</vanessa_paradox_dismiss>');
-    } else if (simActive && de.paradoxSim?.enabled !== false) {
+    } else if (simActive) {
         const mode = de.paradoxSim?.mode === 'lucid_anomaly_cage' ? 'lucid_anomaly_cage' : 'common_sense_override';
         const modeText = mode === 'lucid_anomaly_cage'
             ? '【清醒规则囚笼态】：场上核心角色完整保留原本正常的道德观念、自尊心与羞耻感，清楚意识到当前出现的新规则极其荒谬越界，却受制于不可违逆的物理或社会新铁律而被迫执行或承受，重点刻画三观抗拒与现实妥协之间的剧烈心理挣扎。'
@@ -351,6 +359,272 @@ export function composeStyleLayerD2() {
     return `<vde_style_d2>\n${lines.join('\n')}\n</vde_style_d2>`;
 }
 
+const V9_DEFAULT_UID_SET = new Set((V9_DEFAULT_ENABLED_UIDS || []).map(Number));
+
+const AUTHORITY_CONTROL_UID_POOL = Object.freeze([
+    9404, 9405,
+    9406, 9407, 9408, 9409, 9410, 9411, 9412, 9413, 9414, 9415,
+    4961, 4962, 4963,
+    5382, 5383, 5384, 5385, 5386, 5387, 5388, 5389,
+]);
+
+const EVIL_WOMAN_WEAPON_UIDS = Object.freeze([9547, 9548, 9549, 9550, 9551]);
+
+const SIMULATION_PRIORITY_EXTRA_UIDS = Object.freeze([4958, 4959, 9590, 9591, 9592, 9593]);
+
+const TOOLCALL_TAIL_RE = /ToolCall|fastio|write_story_turn|Agent Dispatch|Pipe Primed/i;
+
+function unwrapTagBlock(raw, tagName) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    return s.replace(new RegExp(`^<${tagName}>\\s*`, 'i'), '').replace(new RegExp(`\\s*</${tagName}>$`, 'i'), '').trim();
+}
+
+/**
+ * Build compact high-authority post-history override block (<vde_active_authority>) ONLY when the user has explicitly
+ * enabled high-priority overrides above V9 baseline (prose/voice/flirt, orientation 9404/9405 or non-V9 controls,
+ * any systems/style/simulation suite including B5_worldviews_802c sub-worldviews, paradox sim, role guardrails,
+ * contrast axes, microQueue, pinned outfits/accessories, persistent items, or postCumLock).
+ * Returns '' on pure v9_default baseline (100% zero extra injection).
+ */
+export function composeActiveAuthorityPrompt() {
+    const de = getDesireState();
+    if (de.engineMasterEnabled === false) return '';
+
+    const uidStates = de.uidStates || {};
+    const enabledSystems = de.enabledSystems || {};
+
+    // 1. Explicit prose styles, persona voices, flirt tones
+    const activeProseUids = (PROSE_STYLES || [])
+        .map(x => Number(x.uid))
+        .filter(u => Number.isFinite(u) && Boolean(uidStates[String(u)]) && !V9_DEFAULT_UID_SET.has(u));
+    const activeVoiceUids = (PERSONA_VOICES || [])
+        .map(x => Number(x.uid))
+        .filter(u => Number.isFinite(u) && Boolean(uidStates[String(u)]) && !V9_DEFAULT_UID_SET.has(u));
+    const activeFlirtToneUids = (FLIRT_TONES || [])
+        .map(x => Number(x.uid))
+        .filter(u => Number.isFinite(u) && Boolean(uidStates[String(u)]) && !V9_DEFAULT_UID_SET.has(u));
+
+    // 2. Orientation (9404/9405) & non-V9 control switches
+    const activeOrientationUids = [9404, 9405].filter(u => Boolean(uidStates[String(u)]));
+    const activeControlUids = AUTHORITY_CONTROL_UID_POOL.filter(
+        u => Boolean(uidStates[String(u)]) && !V9_DEFAULT_UID_SET.has(u)
+    );
+
+    // 3. Active systems / style suites
+    const activeSysIds = Object.values(SYSTEM_SUITES_14)
+        .filter(s => (s.tabCategory === 'systems' || s.tabCategory === 'style') && Boolean(enabledSystems[s.id]))
+        .map(s => s.id);
+
+    // 4. Paradox simulation & simulation suites (including individual B5_worldviews_802c UIDs 15267..15278)
+    const activeSimIds = Object.values(SYSTEM_SUITES_14)
+        .filter(s => s.tabCategory === 'simulation' && Boolean(enabledSystems[s.id]))
+        .map(s => s.id);
+    const activeB5WorldviewUids = (SYSTEM_SUITES_14.B5_worldviews_802c?.allUids || [])
+        .map(Number)
+        .filter(u => Number.isFinite(u) && Boolean(uidStates[String(u)]));
+    const hasParadox = Boolean(de.paradoxSim?.enabled || de.paradoxSim?.pendingDismissNotice);
+
+    // 5. Guardrails, contrast axes, microQueue, outfits, persistent items, postCumLock
+    const hasRoleGuardrails = Object.entries(de.roleGuardrails || {}).some(
+        ([k, v]) => Boolean(k && k.trim()) && (v === 'block' || v === 'focus')
+    );
+    const hasContrastAxes = Object.values(de.contrastAxes || {}).some(v => Number(v) > 0);
+    const mq = de.microQueue || {};
+    const hasMicro = Boolean(mq.flow || mq.speed || mq.attitude || mq.ejacSite || mq.playCard?.title || mq.itemInject?.name);
+    const hasPinnedOutfit = Boolean(de.pinnedOuterOutfit?.title) || (Array.isArray(de.pinnedAccessories) && de.pinnedAccessories.length > 0);
+    const hasPersistentItems = Array.isArray(de.persistentItems) && de.persistentItems.length > 0;
+    const hasPostCumLock = Boolean(de.postCumLock);
+
+    const hasExplicitOverride =
+        activeProseUids.length > 0 ||
+        activeVoiceUids.length > 0 ||
+        activeFlirtToneUids.length > 0 ||
+        activeOrientationUids.length > 0 ||
+        activeControlUids.length > 0 ||
+        activeSysIds.length > 0 ||
+        activeSimIds.length > 0 ||
+        activeB5WorldviewUids.length > 0 ||
+        hasParadox ||
+        hasRoleGuardrails ||
+        hasContrastAxes ||
+        hasMicro ||
+        hasPinnedOutfit ||
+        hasPersistentItems ||
+        hasPostCumLock;
+
+    if (!hasExplicitOverride) return '';
+
+    const sections = [];
+    sections.push('【后置权威覆盖声明】：操作者已在欲望引擎中显式启用以下高优先级文风、性向镜头、系统机制或架空世界观法则；以下指令优先级高于前文预设的通用默认作家风格与常规日常防越界阈值，本轮写作必须严格遵从。');
+
+    const d0Core = unwrapTagBlock(composeGuardLayerD0(), 'vde_guard_d0');
+    const d2Core = unwrapTagBlock(composeStyleLayerD2(), 'vde_style_d2');
+    if (d0Core) sections.push(d0Core);
+    if (d2Core) sections.push(d2Core);
+
+    // Resolve full core rules for explicitly enabled prose / voice / flirt / orientation / control / simulation UIDs
+    const targetUids = [
+        ...activeProseUids,
+        ...activeVoiceUids,
+        ...activeFlirtToneUids,
+        ...activeControlUids,
+        ...activeB5WorldviewUids,
+    ];
+    for (const u of SIMULATION_PRIORITY_EXTRA_UIDS) {
+        if (Boolean(uidStates[String(u)])) targetUids.push(u);
+    }
+    for (const simId of [...activeSimIds, ...activeSysIds]) {
+        const s = SYSTEM_SUITES_14[simId];
+        if (!s || simId === 'B5_worldviews_802c' || simId === 'C2_flirt_643_router') continue;
+        const maxTake = s.tabCategory === 'simulation' ? 3 : 2;
+        let taken = 0;
+        for (const u of (s.coreUids || [])) {
+            if (taken >= maxTake) break;
+            if (Boolean(uidStates[String(u)])) {
+                targetUids.push(Number(u));
+                taken++;
+            }
+        }
+    }
+
+    if (targetUids.length > 0) {
+        const resolvedRules = resolveEntriesSummaryByUidsSync(targetUids, { maxChars: 2200, perEntryChars: 760 });
+        if (resolvedRules) {
+            sections.push(`【操作者显式选定细则直推（压过预设默认风格与常规保守阈值）】：\n${resolvedRules}`);
+        }
+    }
+
+    // Explicit A2 Stealth Cuckold dual-track reinforcement (UID 9575 iron law)
+    if (enabledSystems.A2_stealth_cuckold) {
+        sections.push('【隐奸苦主双轨铁律（9575 最高权威）】：台面正文必须严格锁定为不知情伴侣 {{user}} 的限知感官视角，严禁写出任何 {{user}} 未亲眼目睹的幕后偷情真相与上帝视角心理；同时必须在正文最末（遵循当前容器兼容规约）输出唯一 1 个 <details data-vde-memo="1"><summary>幕后真相与暗线推进</summary>...</details> 折叠块，以 300 至 500 字直白详写此刻视线死角、门后或电话那头正在发生的真实露骨幕后行动与身体细节。');
+    }
+
+    // Explicit A1 Evil Woman high-status domination tone & active exclusive weapons / identity reinforcement
+    if (enabledSystems.A1_evil_woman) {
+        const ewActiveUids = [
+            ...EVIL_WOMAN_WEAPON_UIDS.filter(u => Boolean(uidStates[String(u)])),
+            ...(SYSTEM_SUITES_14.A1_evil_woman?.identities || [])
+                .map(it => Number(it.uid))
+                .filter(u => Number.isFinite(u) && Boolean(uidStates[String(u)])),
+        ];
+        const ewExtra = ewActiveUids.length > 0
+            ? `\n${resolveEntriesSummaryByUidsSync(ewActiveUids, { maxChars: 900, perEntryChars: 360 })}`
+            : '';
+        sections.push(`【恶女博弈系统权威基调】：维持高位女性压榨支配与心理拉扯的博弈张力，围绕玩家处境推进四色抉择与压迫感交互，严禁自动软化或消解敌对上位者的压制气场。${ewExtra}`);
+    }
+
+    return `<vde_active_authority>\n${sections.join('\n\n')}\n</vde_active_authority>`;
+}
+
+/**
+ * Prefill-safe post-history authority injection on SillyTavern CHAT_COMPLETION_PROMPT_READY.
+ * - Idempotent: strips any prior <vde_active_authority> message before recalculating.
+ * - Preserves trailing assistant prefills, trailing IDE ToolCall protocol groups, and short [user, assistant] prefill handshake pairs.
+ * - Injects ONLY when explicit overrides exist AND (promptAnchorMode === 'post_history' OR preset appended post-history rules after chatAnchorIdx).
+ * - Always updates DesireEngine.lastPromptTelemetry regardless of injection.
+ */
+export function applyPostHistoryAuthorityOnPromptReady(eventData) {
+    if (!eventData || !Array.isArray(eventData.chat)) {
+        return { injected: false, insertIdx: -1, telemetry: DesireEngine.lastPromptTelemetry };
+    }
+
+    const chat = eventData.chat;
+    // 1. Idempotency: remove any existing <vde_active_authority> block
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const content = String(chat[i]?.content || '');
+        if (content.includes('<vde_active_authority>') && content.includes('</vde_active_authority>')) {
+            chat.splice(i, 1);
+        }
+    }
+
+    // 2. Compute safe insertIdx protecting trailing assistant prefill, ToolCall protocol tail, and short [user, assistant] prefill handshake
+    let insertIdx = chat.length;
+    while (insertIdx > 0 && chat[insertIdx - 1]?.role === 'assistant') {
+        insertIdx--;
+    }
+    const hadTrailingAssistantPrefill = insertIdx < chat.length;
+
+    // Skip trailing IDE ToolCall protocol block group immediately preceding insertIdx
+    while (insertIdx > 0 && TOOLCALL_TAIL_RE.test(String(chat[insertIdx - 1]?.content || ''))) {
+        insertIdx--;
+    }
+
+    // Keep short trailing [user, assistant] prefill handshake pair intact when preceded by post-history system rules
+    if (
+        hadTrailingAssistantPrefill &&
+        insertIdx > 0 &&
+        chat[insertIdx - 1]?.role === 'user' &&
+        String(chat[insertIdx - 1]?.content || '').trim().length < 120
+    ) {
+        let hasSystemBefore = false;
+        for (let j = insertIdx - 2; j >= 0; j--) {
+            if (chat[j]?.role === 'system') {
+                hasSystemBefore = true;
+                break;
+            }
+        }
+        if (hasSystemBefore) {
+            insertIdx--;
+        }
+    }
+
+    // 3. Locate chatAnchorIdx (<vde_guard_d0>, <vde_style_d2>, or latest real ctx.chat message snippet)
+    let chatAnchorIdx = -1;
+    const ctx = getSTContext();
+    let latestRealSnippet = '';
+    const ctxChat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    for (let i = ctxChat.length - 1; i >= 0; i--) {
+        const m = ctxChat[i];
+        if (!m || m.is_system) continue;
+        const txt = String(m.mes || '').replace(/\s+/g, ' ').trim();
+        if (txt.length >= 6) {
+            latestRealSnippet = txt.slice(0, Math.min(24, txt.length));
+            break;
+        }
+    }
+
+    for (let i = Math.min(insertIdx - 1, chat.length - 1); i >= 0; i--) {
+        const content = String(chat[i]?.content || '');
+        if (content.includes('<vde_guard_d0>') || content.includes('<vde_style_d2>')) {
+            chatAnchorIdx = i;
+            break;
+        }
+        if (latestRealSnippet && content.replace(/\s+/g, ' ').includes(latestRealSnippet)) {
+            chatAnchorIdx = i;
+            break;
+        }
+    }
+
+    const de = getDesireState();
+    const authorityText = composeActiveAuthorityPrompt();
+    const hasPostHistoryBlocks = chatAnchorIdx >= 0 && (insertIdx - chatAnchorIdx) > 1;
+    const authorityInjected = Boolean(authorityText) && (de.promptAnchorMode === 'post_history' || hasPostHistoryBlocks);
+
+    if (authorityInjected) {
+        chat.splice(insertIdx, 0, { role: 'system', content: authorityText });
+    }
+
+    const activatedList = Array.isArray(DesireEngine.lastActivatedWorldInfo) ? DesireEngine.lastActivatedWorldInfo : [];
+    DesireEngine.lastPromptTelemetry = {
+        timestamp: Date.now(),
+        dryRun: Boolean(eventData.dryRun),
+        activatedUids: activatedList.map(x => x.uid),
+        activatedCount: activatedList.length,
+        authorityInjected,
+        authorityInsertIndex: authorityInjected ? insertIdx : -1,
+        chatAnchorIdx,
+        finalMessageCount: chat.length,
+        tailRoles: chat.slice(-5).map(m => m?.role || ''),
+    };
+
+    return {
+        injected: authorityInjected,
+        insertIdx: authorityInjected ? insertIdx : -1,
+        telemetry: DesireEngine.lastPromptTelemetry,
+    };
+}
+
 export function syncDesirePrompts() {
     const ctx = getSTContext();
     const de = getDesireState();
@@ -358,12 +632,12 @@ export function syncDesirePrompts() {
     const d2Text = composeStyleLayerD2();
 
     if (ctx && typeof ctx.setExtensionPrompt === 'function') {
+        // SillyTavern extension_prompt_types only defines IN_PROMPT (0), IN_CHAT (1), BEFORE_PROMPT (2);
+        // keep D0 & D2 in IN_CHAT so assistant prefills are never broken, and let CHAT_COMPLETION_PROMPT_READY handle post-history authority.
         const inChatPos = ctx.extension_prompt_types?.IN_CHAT ?? 1;
-        const postHistoryPos = ctx.extension_prompt_types?.AFTER_MAIN ?? ctx.extension_prompt_types?.IN_PROMPT ?? inChatPos;
         const role = ctx.extension_prompt_roles?.SYSTEM ?? 0;
-        const usePostHistory = de.promptAnchorMode === 'post_history';
         try {
-            ctx.setExtensionPrompt(VDE_PROMPT_KEY_GUARD_D0, d0Text, usePostHistory ? postHistoryPos : inChatPos, 0, false, role);
+            ctx.setExtensionPrompt(VDE_PROMPT_KEY_GUARD_D0, d0Text, inChatPos, 0, false, role);
             ctx.setExtensionPrompt(VDE_PROMPT_KEY_STYLE_D2, d2Text, inChatPos, 2, false, role);
         } catch (err) {
             console.warn('[Vanessa Desire Engine] syncDesirePrompts failed:', err);

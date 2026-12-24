@@ -10,7 +10,7 @@ import {
 } from './desire_data/v10_4_registry.js';
 
 export const BUILTIN_WORLDBOOK_NAME = V10_4_META.builtinBookName || '梵妮莎的欲望引擎_内置主世界书';
-export const BUILTIN_VERSION_TAG = '1.2.0';
+export const BUILTIN_VERSION_TAG = '1.2.1';
 export const BUILTIN_MIN_ENTRIES = 15500;
 const BUILTIN_FALLBACK_GZ_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 
@@ -630,9 +630,10 @@ export function calibrateHostWorldInfoEngine() {
 /**
  * Synchronous compact summary resolver for a list of UIDs (reads live cache first, falls back to offline catalog).
  */
-export function resolveEntriesSummaryByUidsSync(uids = [], { maxChars = 900, bookName = '' } = {}) {
+export function resolveEntriesSummaryByUidsSync(uids = [], { maxChars = 900, perEntryChars = 220, bookName = '' } = {}) {
     const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || BUILTIN_WORLDBOOK_NAME).trim();
     const cached = bookCache.get(target)?.data?.entries || null;
+    const entryCap = Math.max(60, Number(perEntryChars) || 220);
     const seen = new Set();
     const parts = [];
     let totalLen = 0;
@@ -647,12 +648,12 @@ export function resolveEntriesSummaryByUidsSync(uids = [], { maxChars = 900, boo
         const liveRec = cached ? findRawEntryRecord(cached, uid)?.entry : null;
         if (liveRec) {
             title = String(liveRec.comment || V10_4_UID_LABELS?.[String(uid)] || `#${uid}`).trim();
-            snippet = String(liveRec.content || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+            snippet = String(liveRec.content || '').replace(/\s+/g, ' ').trim().slice(0, entryCap);
         } else {
             const off = buildOfflineCatalogEntry(uid);
             if (off) {
                 title = String(off.comment || `#${uid}`).trim();
-                snippet = String(off.content || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+                snippet = String(off.content || '').replace(/\s+/g, ' ').trim().slice(0, entryCap);
             }
         }
         if (!title && !snippet) continue;
@@ -672,12 +673,12 @@ export function resolveEntriesSummaryByUidsSync(uids = [], { maxChars = 900, boo
 /**
  * Async full summary resolver for a list of UIDs (fetches live worldbook if available, else falls back cleanly).
  */
-export async function resolveEntriesSummaryByUids(uids = [], { maxChars = 900, bookName = '' } = {}) {
+export async function resolveEntriesSummaryByUids(uids = [], { maxChars = 900, perEntryChars = 220, bookName = '' } = {}) {
     const target = String(bookName || userState.desireEngine?.boundWorldbookName || detectedBookName || BUILTIN_WORLDBOOK_NAME).trim();
     if (target && !bookCache.has(target)) {
         await fetchDesireWorldbook(target, { forceRefresh: false }).catch(() => null);
     }
-    return resolveEntriesSummaryByUidsSync(uids, { maxChars, bookName: target });
+    return resolveEntriesSummaryByUidsSync(uids, { maxChars, perEntryChars, bookName: target });
 }
 
 export async function detectAndBindDesireWorldbook({ forceRefresh = false } = {}) {

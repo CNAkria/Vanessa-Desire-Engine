@@ -1,4 +1,4 @@
-// tests/v1_1_1_desire_regression.test.mjs — Comprehensive regression suite for Vanessa Desire Engine v1.2.0
+// tests/v1_1_1_desire_regression.test.mjs — Comprehensive regression suite for Vanessa Desire Engine v1.2.1
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -226,7 +226,7 @@ async function runGate(idx, title, fn) {
     }
 }
 
-console.log('=== Vanessa Desire Engine v1.2.0 Comprehensive Regression Suite ===');
+console.log('=== Vanessa Desire Engine v1.2.1 Comprehensive Regression Suite ===');
 
 // Gate 01: Full JS syntax check
 await runGate(1, '全仓所有 .js 文件 node --check 语法零报错校验', () => {
@@ -282,7 +282,7 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.2.0');
+    assert.equal(manifest.version, '1.2.1');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
@@ -393,10 +393,10 @@ await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独�
         wbBridgeMod.clearDesireWorldbookCache();
         wbBridgeMod.setDetectedBookForTest('NSFW世界书_终极五骨架重构版_v10', true);
 
-        // A2 Stealth Cuckold: 23 core ON, 24 all OFF
+        // A2 Stealth Cuckold: all 24 core ON, all 24 OFF
         const a2On = engineMod.DesireEngine.toggleSystemSuite('A2_stealth_cuckold', true, { immediateSync: true });
         await a2On.syncPromise;
-        assert.equal(registryMod.SYSTEM_SUITES_14.A2_stealth_cuckold.coreUids.length, 23);
+        assert.equal(registryMod.SYSTEM_SUITES_14.A2_stealth_cuckold.coreUids.length, 24);
         for (const u of registryMod.SYSTEM_SUITES_14.A2_stealth_cuckold.coreUids) {
             assert.equal(mockBook.entries[String(u)].disable, false, `A2 core UID ${u} must be enabled`);
         }
@@ -415,13 +415,14 @@ await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独�
         await engineMod.DesireEngine.toggleUid(9597, true, { immediateSync: true }).syncPromise;
         assert.equal(mockBook.entries['9597'].disable, false, 'B1 sub-switch 9597 should toggle independently');
 
-        // A1 Evil Woman: exact 15 unique core ON, 63 unique total, optional sub-entries remain OFF
+        // A1 Evil Woman: exact 17 unique core ON, 63 unique total, optional sub-entries remain OFF
         const a1On = engineMod.DesireEngine.toggleSystemSuite('A1_evil_woman', true, { immediateSync: true });
         await a1On.syncPromise;
-        assert.equal(new Set(registryMod.SYSTEM_SUITES_14.A1_evil_woman.coreUids).size, 15);
+        assert.equal(new Set(registryMod.SYSTEM_SUITES_14.A1_evil_woman.coreUids).size, 17);
         assert.equal(new Set(registryMod.SYSTEM_SUITES_14.A1_evil_woman.allUids).size, 63);
+        assert.equal(mockBook.entries['9501'].disable, false);
         assert.equal(mockBook.entries['9503'].disable, false);
-        assert.equal(mockBook.entries['9501'].disable, true);
+        assert.equal(mockBook.entries['9502'].disable, true);
 
         // suite.mutexPairs test #1 — A1 7 starter identities single-select mutex (re-indexed 14003 vs 14004)
         const id1 = engineMod.DesireEngine.toggleUid(14003, true, { immediateSync: true });
@@ -759,8 +760,8 @@ await runGate(10, '只读边界校验：原版 Sigea-world 仓库零改动', () 
     assert.equal(swStatus, '', `Sigea-world MUST remain untouched, found:\n${swStatus}`);
 });
 
-// Gate 11: Real-Device K80 Pro 394x853 Polish Assertions (6-tab primary bar + standalone achievements/worldbook, 26px swipe clearance, renamed worldbook score+fingerprint, legacy Sigea-world preemption)
-await runGate(11, '真机 394×853 四项专项收口校验 (6页签一级栏与独立成就词库 / 26px翻页避让 / 重命名总库识别 / 旧版零冲突接管)', async () => {
+// Gate 11: Real-Device K80 Pro 394x853 Polish Assertions (6-tab primary bar + standalone achievements/worldbook, 0px flush bottom dock + upward expand, renamed worldbook score+fingerprint, legacy Sigea-world preemption)
+await runGate(11, '真机 394×853 四项专项收口校验 (6页签一级栏与独立成就词库 / 0px贴底向上展开 / 重命名总库识别 / 旧版零冲突接管)', async () => {
     // 11a. 6 two-char primary tabs & standalone pages with no obsolete header popup icon
     const uiSrc = fs.readFileSync(path.join(rootDir, 'modules', 'ui_manager.js'), 'utf8');
     assert.equal(uiSrc.includes('id="vde-panel-desire-btn"'), false, 'Obsolete header popup icon #vde-panel-desire-btn must be removed');
@@ -768,9 +769,11 @@ await runGate(11, '真机 394×853 四项专项收口校验 (6页签一级栏与
     assert.ok(uiSrc.includes('data-target="achievements"') && uiSrc.includes('id="page-achievements"'), 'Panel must mount standalone achievements tab and #page-achievements');
     assert.ok(uiSrc.includes('data-target="worldbook"') && uiSrc.includes('id="page-worldbook"'), 'Panel must mount standalone worldbook tab and #page-worldbook');
 
-    // 11b. 26px bottom swipe-arrow clearance rule in style.css
+    // 11b. 0px flush bottom dock + upward column-reverse expansion rule in style.css
     const cssText = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
-    assert.match(cssText, /@media\s*\(max-width:\s*600px\)[\s\S]*?\.mes\s+\.sw-void-core-dock[\s\S]*?margin-bottom:\s*26px/, 'Mobile CSS must add >=26px bottom clearance for < 2/2 > swipe arrows');
+    assert.match(cssText, /\.mes\s+\.sw-void-core-dock[\s\S]*?margin-bottom:\s*0\s*!important/, 'Dock CSS must enforce 0px flush margin-bottom');
+    assert.doesNotMatch(cssText, /\.mes\s+\.sw-void-core-dock\s*\{\s*margin-bottom:\s*26px/, 'Obsolete 26px mobile bottom gap must be removed');
+    assert.match(cssText, /\.sw-void-core-dock:not\(\.is-collapsed\)\s*\{[\s\S]*?flex-direction:\s*column-reverse\s*!important/, 'Expanded dock must expand upward via flex-direction: column-reverse');
 
     // 11c. Renamed worldbook "[A1221_4]🔞 Sigea — 色情指导总库" score 55 + isLikelyV10Book vs normal lorebook rejection
     const renamedBook = '[A1221_4]🔞 Sigea — 色情指导总库';
@@ -887,5 +890,5 @@ await runGate(12, 'Purifier 尾随折叠块救援与机读标签剥离 + 离线�
 });
 
 const failed = results.filter(r => !r.ok);
-console.log(`\n=== Vanessa Desire Engine v1.2.0 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
+console.log(`\n=== Vanessa Desire Engine v1.2.1 Regression Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
 if (failed.length > 0) process.exit(1);

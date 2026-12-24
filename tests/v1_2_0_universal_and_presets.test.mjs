@@ -446,7 +446,7 @@ await runGate(3, '跨宿主内置世界书热升级 (14,209→15,677)、双路�
         wbBridgeMod.clearDesireWorldbookCache();
         const prov = await wbBridgeMod.ensureBuiltinWorldbookProvisioned({ force: true });
         assert.equal(prov.ok, true);
-        assert.ok(seenGzUrl.includes('?v=1.2.0'), `Builtin gz URL must carry cache-busting ?v=1.2.0, got ${seenGzUrl}`);
+        assert.ok(seenGzUrl.includes('?v=1.2.1'), `Builtin gz URL must carry cache-busting ?v=1.2.1, got ${seenGzUrl}`);
         assert.equal(seenGzCache, 'no-store', 'Builtin gz fetch must specify cache: no-store');
         assert.equal(prov.upgraded, true, 'Old 14,209-entry book MUST trigger automatic hot-upgrade');
         assert.equal(Object.keys(hostBook.entries).length, 15677, 'Upgraded host book MUST contain exact 15,677 entries');
@@ -811,7 +811,17 @@ await runGate(9, '梵妮莎悖论模拟双模式/分叉/散场回退、跨轮持
     composerMod.syncDesirePrompts();
     const d0Slot = promptStore.get(composerMod.VDE_PROMPT_KEY_GUARD_D0);
     assert.ok(d0Slot, 'D0 prompt slot must be registered');
-    assert.equal(d0Slot.pos, stContext.extension_prompt_types.AFTER_MAIN, 'post_history anchor mode must mount D0 at AFTER_MAIN');
+    assert.equal(d0Slot.pos, stContext.extension_prompt_types.IN_CHAT, 'D0 must stay in IN_CHAT so assistant prefills are never broken');
+    const postHistEvt = {
+        chat: [
+            { role: 'system', content: '基础系统设定' },
+            { role: 'user', content: '塞拉菲娜端起茶杯，“今天怎么这么早。”' },
+            { role: 'assistant', content: '<content>' },
+        ],
+    };
+    const postHistRes = composerMod.applyPostHistoryAuthorityOnPromptReady(postHistEvt);
+    assert.equal(postHistRes.injected, true, 'post_history anchor mode must inject <vde_active_authority> via CHAT_COMPLETION_PROMPT_READY');
+    assert.equal(postHistEvt.chat.at(-1).role, 'assistant', 'Trailing assistant prefill must remain strictly at the end');
     engineMod.DesireEngine.setPromptAnchorMode('chat_tail');
 });
 
@@ -872,6 +882,108 @@ await runGate(10, '暗网与快捷彻底物理分离、23种情侣扮演防OOC�
     assert.ok(dwHtml.includes('x15-inject') && dwHtml.includes('x15-equip'), 'Darkweb tab must render both single-turn & persistent buttons');
 });
 
+// Gate 11: v1.2.1 Post-History Authority, Prefill Protection, Zero-Injection V9 Baseline, Auto-Recursion & Telemetry
+await runGate(11, 'v1.2.1 后置权威覆盖与 Prefill 保护、V9 零额外注入、启动自动递归校准与遥测快照', async () => {
+    const de = engineMod.getDesireState();
+    engineMod.DesireEngine.resetToV9Baseline({ immediateSync: false });
+    engineMod.DesireEngine.setPromptAnchorMode('chat_tail');
+    stContext.chat = [
+        { name: '塞拉菲娜', is_user: false, is_system: false, swipe_id: 0, mes: '塞拉菲娜微微侧过头，指尖轻敲桌面。', extra: {} },
+    ];
+
+    // 11a. WorldInfo telemetry records even when C2_flirt_643_router is OFF
+    engineMod.DesireEngine.onWorldInfoActivated([
+        { uid: 4901, comment: 'L1_总路由', world: wbBridgeMod.BUILTIN_WORLDBOOK_NAME, constant: true, position: 4, depth: 2, key: ['路由'] },
+        { uid: 9575, comment: '隐奸双轨主规则', world: wbBridgeMod.BUILTIN_WORLDBOOK_NAME, constant: false, position: 4, depth: 0, key: ['隐奸'] },
+    ]);
+    assert.equal(engineMod.DesireEngine.lastActivatedWorldInfo.length, 2, 'Telemetry must record activated WorldInfo entries even when C2 is OFF');
+    assert.deepEqual(engineMod.DesireEngine.lastActivatedWorldInfo.map(x => x.uid), [4901, 9575]);
+
+    // 11b. Pure v9_default baseline MUST inject 0 extra messages even when preset has post-history rules & prefill
+    const v9Event = {
+        dryRun: false,
+        chat: [
+            { role: 'system', content: '预设主系统提示词' },
+            { role: 'user', content: '我推开书房的门。' },
+            { role: 'assistant', content: '塞拉菲娜微微侧过头，指尖轻敲桌面。' },
+            { role: 'system', content: '后置默认文风：清淡克制，日常防发情。' },
+            { role: 'assistant', content: '<content>' },
+        ],
+    };
+    const v9BeforeLen = v9Event.chat.length;
+    const v9Res = composerMod.applyPostHistoryAuthorityOnPromptReady(v9Event);
+    assert.equal(v9Res.injected, false, 'Pure v9_default baseline must inject 0 authority messages');
+    assert.equal(v9Event.chat.length, v9BeforeLen, 'Pure v9_default baseline must leave eventData.chat length untouched');
+    assert.ok(engineMod.DesireEngine.lastPromptTelemetry && engineMod.DesireEngine.lastPromptTelemetry.authorityInjected === false);
+    assert.deepEqual(engineMod.DesireEngine.lastPromptTelemetry.activatedUids, [4901, 9575]);
+
+    // 11c. Enable explicit prose + orientation 9404 + A2_stealth_cuckold + B5_worldviews_802c sub-worldview (15267)
+    const firstProseUid = registryMod.PROSE_STYLES[0].uid;
+    engineMod.DesireEngine.toggleUid(firstProseUid, true, { immediateSync: false });
+    engineMod.DesireEngine.toggleUid(9404, true, { immediateSync: false });
+    engineMod.DesireEngine.toggleSystemSuite('A2_stealth_cuckold', true, { immediateSync: false });
+    engineMod.DesireEngine.toggleUid(15267, true, { immediateSync: false });
+
+    // Verify B5 sub-worldview alone triggers hasAnyActiveSimulationSuite -> Paradox Simulation block in D0
+    const d0WithSubWv = composerMod.composeGuardLayerD0();
+    assert.ok(d0WithSubWv.includes('<vanessa_paradox_simulation'), 'Enabling individual B5 sub-worldview UID 15267 must activate Paradox Simulation wrapper');
+
+    // Preset WITH post-history system block + trailing assistant prefill -> inserts strictly AFTER post-history system & BEFORE assistant prefill
+    const postEvent = {
+        dryRun: false,
+        chat: [
+            { role: 'system', content: '预设主系统提示词' },
+            { role: 'user', content: '我推开书房的门。' },
+            { role: 'assistant', content: '塞拉菲娜微微侧过头，指尖轻敲桌面。' },
+            { role: 'system', content: '<vde_guard_d0>\n常规护栏\n</vde_guard_d0>' },
+            { role: 'system', content: '后置默认文风：清淡克制，日常防发情阈值。' },
+            { role: 'assistant', content: '<content>' },
+        ],
+    };
+    const postRes = composerMod.applyPostHistoryAuthorityOnPromptReady(postEvent);
+    assert.equal(postRes.injected, true, 'Explicit overrides + post-history rules must inject <vde_active_authority>');
+    assert.equal(postEvent.chat.at(-1).role, 'assistant', 'Trailing assistant prefill MUST stay strictly last');
+    assert.equal(postEvent.chat.at(-1).content, '<content>');
+    const authIdx = postEvent.chat.findIndex(m => String(m.content).includes('<vde_active_authority>'));
+    const postRuleIdx = postEvent.chat.findIndex(m => String(m.content).includes('日常防发情阈值'));
+    assert.ok(authIdx > postRuleIdx && authIdx === postEvent.chat.length - 2, 'Authority block must sit strictly after post-history rules and right before assistant prefill');
+    assert.ok(postEvent.chat[authIdx].content.includes('隐奸苦主双轨铁律（9575 最高权威）'), 'A2 authority reinforcement must include 9575 dual-track rule');
+    assert.ok(postEvent.chat[authIdx].content.includes('后置权威覆盖声明'), 'Authority block must declare override precedence');
+
+    // Idempotency: invoking hook twice does not duplicate <vde_active_authority>
+    const lenAfterFirst = postEvent.chat.length;
+    composerMod.applyPostHistoryAuthorityOnPromptReady(postEvent);
+    assert.equal(postEvent.chat.length, lenAfterFirst, 'Repeated prompt-ready calls must be strictly idempotent');
+
+    // 11d. Plain Default preset (NO post-history system block after chatHistory) in chat_tail mode -> must NOT duplicate-inject
+    const defaultEvent = {
+        dryRun: false,
+        chat: [
+            { role: 'system', content: '基础角色设定' },
+            { role: 'user', content: '我推开书房的门。' },
+            { role: 'assistant', content: '塞拉菲娜微微侧过头，指尖轻敲桌面。' },
+            { role: 'system', content: '<vde_guard_d0>\n常规护栏\n</vde_guard_d0>' },
+        ],
+    };
+    const defRes = composerMod.applyPostHistoryAuthorityOnPromptReady(defaultEvent);
+    assert.equal(defRes.injected, false, 'Plain Default message list without post-history blocks must NOT duplicate-inject in chat_tail mode');
+
+    // 11e. DesireEngine.init() automatically calibrates disabled host world_info_recursive to true & max_recursion_steps >= 4
+    stContext.worldInfoSettings = {
+        world_info_recursive: false,
+        world_info_max_recursion_steps: 1,
+    };
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 503 });
+    try {
+        await engineMod.DesireEngine.init();
+        assert.equal(stContext.worldInfoSettings.world_info_recursive, true, 'DesireEngine.init() must auto-enable host world_info_recursive');
+        assert.ok(stContext.worldInfoSettings.world_info_max_recursion_steps >= 4, 'DesireEngine.init() must auto-calibrate max_recursion_steps >= 4');
+    } finally {
+        globalThis.fetch = prevFetch;
+    }
+});
+
 const failed = results.filter(r => !r.ok);
-console.log(`\n=== Vanessa Desire Engine v1.2.0 Universal & Presets Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
+console.log(`\n=== Vanessa Desire Engine v1.2.1 Universal & Presets Summary: ${results.length - failed.length}/${results.length} PASSED ===`);
 if (failed.length > 0) process.exit(1);

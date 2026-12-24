@@ -12,7 +12,7 @@ import { OptionDock } from './option_dock.js';
 import { detectLegacyPresetRendererActive } from './legacy_guard.js';
 import { DesireEngine, getDesireState } from './desire_engine.js';
 import { clearDesireWorldbookCache, syncBuiltinWorldbookGlobalActivation } from './desire_worldbook_bridge.js';
-import { syncDesirePrompts, clearDesirePrompts } from './desire_prompt_composer.js';
+import { syncDesirePrompts, clearDesirePrompts, applyPostHistoryAuthorityOnPromptReady } from './desire_prompt_composer.js';
 
 export const THOUGHT_FOLD_PROMPT_KEY = 'sigea_world_thought_fold';
 export const THOUGHT_FOLD_PROMPT_TEXT = '【角色表里潜台词心声点睛规约】：当除 {{user}} 外的在场角色出现口是心非、嘴硬找补、认知失调或表面镇定下闪过失控杂念的关键反差瞬间时，可克制地单独另起一行，仅用单星号包裹写出该角色未出口的半截真实闪念（格式示例：*……明明只是为了任务而已，为什么手完全推不开他。*）；每轮最多点染 1 至 3 处，严禁每句台词后机械复读，严禁写成上帝视角心理剖析说明书。';
@@ -185,12 +185,15 @@ export const EventManager = {
             scheduleFloorRender(null, 90);
         });
 
-        // 1d. WORLD_INFO_ACTIVATED: ensure Flirt 6.4.3 direct content is present if host missed secondary recursion
-        if (eventTypes.WORLD_INFO_ACTIVATED) {
-            bindSTEvent(eventTypes.WORLD_INFO_ACTIVATED, (entries) => {
-                DesireEngine.onWorldInfoActivated?.(entries);
-            });
-        }
+        // 1d. WORLD_INFO_ACTIVATED: record runtime World Info activation telemetry & ensure Flirt 6.4.3 direct fallback
+        bindSTEvent(eventTypes.WORLD_INFO_ACTIVATED || 'world_info_activated', (entries) => {
+            DesireEngine.onWorldInfoActivated?.(entries);
+        });
+
+        // 1e. CHAT_COMPLETION_PROMPT_READY: prefill-safe post-history authority override & final prompt telemetry
+        bindSTEvent(eventTypes.CHAT_COMPLETION_PROMPT_READY || 'chat_completion_prompt_ready', (eventData) => {
+            applyPostHistoryAuthorityOnPromptReady(eventData);
+        });
 
         // 2. Chat changed -> clear stale caches, switch per-chat isolated desire dossier, self-heal Luker topbar/wand & re-mount floors
         bindSTEvent(eventTypes.CHAT_CHANGED, () => {

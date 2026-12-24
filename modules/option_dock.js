@@ -578,7 +578,7 @@ export const OptionDock = {
             <div class="sw-vc-main-col">
                 <div class="sw-vc-title-row">
                     <span class="dash-header-text sw-vc-title">梵妮莎的欲望引擎</span>
-                    <span class="sw-vc-sub-tag${isBusy ? '' : ' is-idle'}">${isBusy ? '思考中…' : 'v1.2'}</span>
+                    <span class="sw-vc-sub-tag${isBusy ? '' : ' is-idle'}">${isBusy ? '思考中…' : 'v1.2.1'}</span>
                 </div>
                 <div class="sw-vc-tab-bar">${tabPillsHtml}</div>
             </div>

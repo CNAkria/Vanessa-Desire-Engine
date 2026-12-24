@@ -39,6 +39,8 @@ import {
     markUserUidMutation,
     resolveEntriesSummaryByUids,
     resolveEntriesSummaryByUidsSync,
+    inspectHostWorldInfoEngine,
+    calibrateHostWorldInfoEngine,
 } from './desire_worldbook_bridge.js';
 import {
     GOOGLE_SAFETY_FULL,
@@ -1253,6 +1255,8 @@ function mapChinesePartToHotzoneId(partText) {
 
 export const DesireEngine = {
     changeListeners: new Set(),
+    lastActivatedWorldInfo: [],
+    lastPromptTelemetry: null,
 
     onChange(fn) {
         if (typeof fn === 'function') this.changeListeners.add(fn);
@@ -1283,6 +1287,15 @@ export const DesireEngine = {
                 await syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled !== false).catch(() => {});
                 await pullEnabledStatesFromWorldbook(st.bookName).catch(() => {});
             }
+            // Auto-calibrate host World Info recursive scan when engine is enabled so L1/L2 -> L3 routing never silently fails
+            if (de.engineMasterEnabled !== false) {
+                try {
+                    const wiDiag = inspectHostWorldInfoEngine();
+                    if (wiDiag.needsCalibration) {
+                        calibrateHostWorldInfoEngine();
+                    }
+                } catch { /* ignore */ }
+            }
             // Silently scan the latest AI floor on initialization for zero-API status sync
             try {
                 const chat = getSTContext()?.chat || [];
@@ -1306,6 +1319,14 @@ export const DesireEngine = {
         const de = getDesireState();
         de.engineMasterEnabled = Boolean(enabled);
         syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled);
+        if (de.engineMasterEnabled) {
+            try {
+                const wiDiag = inspectHostWorldInfoEngine();
+                if (wiDiag.needsCalibration) {
+                    calibrateHostWorldInfoEngine();
+                }
+            } catch { /* ignore */ }
+        }
         saveState();
         syncPromptsSafely();
         this.emitChange('master_toggle');
@@ -1972,6 +1993,17 @@ export const DesireEngine = {
     },
 
     onWorldInfoActivated(activatedList = []) {
+        this.lastActivatedWorldInfo = Array.isArray(activatedList)
+            ? activatedList.map(it => ({
+                uid: Number(it?.uid),
+                comment: String(it?.comment || ''),
+                world: String(it?.world || ''),
+                constant: Boolean(it?.constant),
+                position: it?.position ?? null,
+                depth: it?.depth ?? null,
+                keys: Array.isArray(it?.key) ? it.key.slice(0, 6) : [],
+            }))
+            : [];
         const de = getDesireState();
         if (!de.enabledSystems?.C2_flirt_643_router || !Array.isArray(activatedList)) return;
         const wantedUids = this.resolveFlirt643ActiveUids();
@@ -2069,6 +2101,19 @@ export const DesireEngine = {
                 const res = this.toggleSystemSuite(id, false, { immediateSync });
                 if (res?.updates) Object.assign(updates, res.updates);
             }
+        }
+        const b5wUids = SYSTEM_SUITES_14.B5_worldviews_802c?.allUids || [];
+        const b5OffUpdates = {};
+        for (const u of b5wUids) {
+            if (de.uidStates?.[String(u)]) {
+                de.uidStates[String(u)] = false;
+                b5OffUpdates[String(u)] = false;
+                updates[String(u)] = false;
+            }
+        }
+        if (Object.keys(b5OffUpdates).length > 0) {
+            markUserUidMutation();
+            batchSetUidsEnabled(b5OffUpdates, { immediate: Boolean(immediateSync) }).catch(() => {});
         }
         de.paradoxSim.enabled = false;
         de.paradoxSim.pendingDismissNotice = true;

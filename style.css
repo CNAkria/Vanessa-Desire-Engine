@@ -4895,21 +4895,24 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 .sw-void-core-dock.dash-style-scifi      { --vc-accent: #00f3ff; --vc-accent-glow: rgba(0, 243, 255, 0.32); }
 .sw-void-core-dock.dash-style-minimal    { --vc-accent: #94a3b8; --vc-accent-glow: rgba(148, 163, 184, 0.25); }
 
-/* Flush against bottom edge of message bubble in all normal states */
+/* Flush 0px against bottom edge of message bubble in all states */
+.mes .sw-void-core-dock,
 .sw-void-core-dock.is-collapsed,
 .sw-void-core-dock:not(.is-collapsed) {
     margin-bottom: 0 !important;
 }
 
-/* B2-A (Scheme 1 · Default): 1:1 Original Whole-Bar Levitation + Dead-Horizontal Outer Mirror Reflection (ONLY when collapsed & busy!) */
+/* B2-A (Scheme 1 · Default): 1:1 Original Whole-Bar Levitation + Dead-Horizontal Outer Mirror Reflection (ONLY when collapsed & busy) */
 .sw-void-core-dock.is-collapsed.is-busy[data-busy-effect="b2_bar_reflect"] {
     transform: translateY(-4px);
     box-shadow: 0 10px 24px rgba(255, 26, 51, 0.25) !important;
     -webkit-box-reflect: below 5px linear-gradient(transparent 38%, rgba(255, 255, 255, 0.34)) !important;
 }
 
-/* Expanded state NEVER uses outer box-reflect to preserve 120fps scrolling */
+/* Expanded state anchors header 0px at bottom and expands body upward above header */
 .sw-void-core-dock:not(.is-collapsed) {
+    display: flex !important;
+    flex-direction: column-reverse !important;
     transform: none !important;
     -webkit-box-reflect: none !important;
 }
@@ -5240,16 +5243,28 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     text-align: center;
 }
 
-/* Embedded body directly inside the dock card (zero extra bottom gap) */
+/* Embedded body directly inside the dock card: expands upward above 0px bottom-anchored header */
 .sw-void-core-dock .sw-vc-body {
-    margin-top: 7px !important;
-    padding: 7px 0 0 0 !important;
+    margin-top: 0 !important;
+    margin-bottom: 7px !important;
+    padding: 0 0 7px 0 !important;
     border: none !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.09) !important;
+    border-top: none !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09) !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     background: transparent !important;
     overflow: visible !important;
+    min-width: 0;
+}
+
+.sw-void-core-dock:not(.is-collapsed) .sw-vc-body {
+    margin-top: 0 !important;
+    margin-bottom: 7px !important;
+    padding: 0 0 7px 0 !important;
+    border-top: none !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09) !important;
+    min-width: 0;
 }
 
 .sw-vc-sub-tag.is-idle {
@@ -5262,15 +5277,15 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     display: none !important;
 }
 
-.sw-void-core-dock.dash-style-parchment .sw-vc-body,
-.sw-void-core-dock.dash-style-ink .sw-vc-body {
-    border-top-color: rgba(0, 0, 0, 0.15) !important;
+.sw-void-core-dock.dash-style-parchment:not(.is-collapsed) .sw-vc-body,
+.sw-void-core-dock.dash-style-ink:not(.is-collapsed) .sw-vc-body {
+    border-bottom-color: rgba(0, 0, 0, 0.15) !important;
 }
 
-/* Mobile swipe-arrow clearance & 7-tab panel bar safety (<= 600px, e.g. mobilyze-lite-moonlit on 394px K80 Pro & 360px phones) */
+/* Mobile 0px flush bottom dock & panel tab bar safety (<= 600px) */
 @media (max-width: 600px) {
     .mes .sw-void-core-dock {
-        margin-bottom: 26px !important;
+        margin-bottom: 0 !important;
     }
     #lilith-panel-cn .lilith-tabs {
         overflow-x: hidden;
