@@ -390,12 +390,12 @@ async function test(name, fn) {
     console.log(`  [PASS] ${name}`);
 }
 
-console.log('=== Sigea world v4.3.2 Comprehensive Regression Suite ===');
+console.log('=== Sigea world v4.3.3 Comprehensive Regression Suite ===');
 
-await test('1. Version metadata is 4.3.2', () => {
+await test('1. Version metadata is 4.3.3', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
     assert.equal(manifest.version, EXTENSION_VERSION);
-    assert.equal(CORE_SHELL_VERSION, '4.3.2');
+    assert.equal(CORE_SHELL_VERSION, '4.3.3');
 });
 
 await test('2. Palette Registry: B1 28 + Sigea 423 + THE END leads + Tiered T0/T1/T2/T3 + Custom Overrides + Bubble Sync', () => {
@@ -550,9 +550,9 @@ await test('4. Hard Lock #1 tag_projector: punctuation drift, dropped asterisks 
     assert.equal(orig.slice(res.spans[4].start, res.spans[4].end), '“哎呀，气氛这么紧张干嘛？”');
 });
 
-await test('5. Single-char 19 names & 7 common words strictly exempt in local prepass, yet supported via semantic API tags', () => {
+await test('5. Single-char 18 names & 25 common words strictly exempt in local prepass, yet supported via semantic API tags', () => {
     assert.equal(SINGLE_CHAR_EXEMPT_NAMES.size, 18); // Note: 锏 appears twice in seed (two forms), 18 unique chars
-    assert.equal(COMMON_WORD_EXEMPT_NAMES.size, 7);
+    assert.equal(COMMON_WORD_EXEMPT_NAMES.size, 25);
 
     const trickySentence = '今年收到命令，大家希望走出黑暗，其余事情其实很容易也很均匀；宴会上湘菜配冰酿，澪水映着白雪，园丁拨动指针，电弧闪过陨星，连觉母的传闻都传到黍田和魈影之间，睚眦必报的绩点与颉颃犼声，全都一笔勾销。';
     const localSpans = computeSafeLocalPrepassSpans(trickySentence, { ctxUserName: '希恩' });
@@ -874,7 +874,7 @@ await test('8. Unified Void Core Dock: 3 modular tabs (choices/colorizer/databas
     assert.match(header.innerHTML, /sw-vc-brain-box/, 'v4.3.0 must wrap rotating brain inside non-rotating horizontal .sw-vc-brain-box');
     assert.match(header.innerHTML, /sw-vc-brain-glyph sw-vc-brain-chroma/, 'v4.3.0 must render chromatic aberration brain glyph');
     assert.match(header.innerHTML, /梵妮莎的欲望引擎/, 'v1.2.0 dock title must display 梵妮莎的欲望引擎');
-    assert.match(header.innerHTML, /v1\.2/, 'v1.2.0 Idle subtitle must display subtle v1.2');
+    assert.match(header.innerHTML, /v1\.3/, 'v1.3.0 Idle subtitle must display subtle v1.3');
     assert.doesNotMatch(header.innerHTML, /\(VOID_CORE\)/, 'v1.2.0 Idle subtitle must NOT display legacy (VOID_CORE)');
     assert.match(header.innerHTML, /🧠/);
     assert.match(header.innerHTML, /data-vc-tab="choices"/);
@@ -1563,8 +1563,8 @@ await test('17. v4.3.0 Dual Void Core Busy Effects (B2-A / B2-B) + previewBusyEf
     assert.equal(DEFAULT_GLOBAL_STATE.keepInlineSubtext, true);
     assert.equal(DEFAULT_GLOBAL_STATE.reasoningEffort, 'medium');
     assert.equal(DEFAULT_GLOBAL_STATE.enableDynamicPool, true);
-    assert.equal(DEFAULT_GLOBAL_STATE.dynamicPoolCount, 4);
-    assert.equal(DEFAULT_GLOBAL_STATE.dynamicPoolTriggerChance, 80);
+    assert.equal(DEFAULT_GLOBAL_STATE.dynamicPoolCount, 6);
+    assert.equal(DEFAULT_GLOBAL_STATE.dynamicPoolTriggerChance, 40);
     assert.equal(DEFAULT_GLOBAL_STATE.enableThoughtFold, true);
     assert.equal(DEFAULT_GLOBAL_STATE.optionCardStyle, 'style_2');
     assert.equal(DEFAULT_GLOBAL_STATE.voidCoreBusyEffect, 'b2_bar_reflect');
@@ -2016,4 +2016,4 @@ await test('19. v4.3.2 showVoidCoreDock 4-entry master toggle + right .sw-vc-fol
     chatEl.remove();
 });
 
-console.log(`\nALL ${passed} v4.3.2 REGRESSION TESTS PASSED!`);
+console.log(`\nALL ${passed} v4.3.3 REGRESSION TESTS PASSED!`);

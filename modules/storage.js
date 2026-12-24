@@ -40,13 +40,13 @@ export const BUILTIN_PLUGIN_PROFILES = Object.freeze([
         id: 'universal_default',
         name: '🌐 通用标准默认预设',
         builtin: true,
-        desc: '适配全平台 SillyTavern（桌面网页、手机浏览器、云酒馆与 Luker）：默认梵妮莎伴生、标准纯净副 API 协议、自动容器嗅探与 V9 欲望默认基准，不混入西吉亚 423 角色词库。',
+        desc: '适配全平台 SillyTavern（桌面网页、手机浏览器、云酒馆与 Luker）：默认原版莉莉丝（毒舌魅魔）伴生、标准纯净副 API 协议、自动容器嗅探与 V9 欲望默认基准，保留梵妮莎占位符随时可切，不锁死推理挡位。',
         desirePresetId: 'v9_default',
         desireApiMode: 'fast_channel',
         patch: Object.freeze({
             enableSigeaBuiltinPack: false,
-            activePersona: 'vanessa',
-            builtinPersonaId: 'vanessa',
+            activePersona: 'toxic',
+            builtinPersonaId: 'toxic',
             personaSource: 'builtin',
             containerCompatMode: 'auto',
             purifierPresetId: 'generic_clean',
@@ -54,8 +54,8 @@ export const BUILTIN_PLUGIN_PROFILES = Object.freeze([
             keepInlineSubtext: true,
             kunlunJailbreakEnabled: false,
             subApiProtocol: 'standard',
-            reasoningEffort: 'none',
-            fastChannelReasoningEffort: 'none',
+            reasoningEffort: 'low',
+            fastChannelReasoningEffort: 'low',
         }),
     },
     {
@@ -430,9 +430,25 @@ export function validateState() {
     }
     g.voidCoreShowDbTabWhenEmpty = Boolean(g.voidCoreShowDbTabWhenEmpty);
     g.autoRetryOnRefusal = Boolean(g.autoRetryOnRefusal);
+    g.enableApiErrorFuse = g.enableApiErrorFuse !== false;
+    g.applyTheaterToLilith = Boolean(g.applyTheaterToLilith);
+    g.panelChatScope = g.panelChatScope === 'chat' ? 'chat' : 'persona';
     g.cortexPiggybackOnComment = g.cortexPiggybackOnComment !== false;
     g.cortexApiPresetName = typeof g.cortexApiPresetName === 'string' ? g.cortexApiPresetName : '';
-    g.dynamicPoolCount = Math.max(1, Math.min(50, parseInt(g.dynamicPoolCount, 10) || 4));
+    if (!['bucket_auto', 'clear_rebuild', 'clear_only'].includes(g.cortexSwitchStrategy)) {
+        g.cortexSwitchStrategy = 'bucket_auto';
+    }
+    g.cortexAutoRefillEnabled = Boolean(g.cortexAutoRefillEnabled);
+    g.cortexBubbleCooldownSec = Math.max(30, Math.min(600, parseInt(g.cortexBubbleCooldownSec, 10) || 180));
+    g.enableOrbStare = Boolean(g.enableOrbStare);
+    g.enableIdleReminder = Boolean(g.enableIdleReminder);
+    g.dynamicPoolInterval = Math.max(5, Math.min(60, parseInt(g.dynamicPoolInterval, 10) || 20));
+    g.dynamicPoolCount = Math.max(1, Math.min(50, parseInt(g.dynamicPoolCount, 10) || 6));
+    {
+        const rawChance = Number(g.dynamicPoolTriggerChance);
+        g.dynamicPoolTriggerChance = Number.isFinite(rawChance) ? Math.max(1, Math.min(100, Math.round(rawChance))) : 40;
+    }
+    if (!Array.isArray(g.regexPresets)) g.regexPresets = [];
     g.customCompanionRuleEnabled = g.customCompanionRuleEnabled !== false;
     g.customCompanionRuleText = typeof g.customCompanionRuleText === 'string' ? g.customCompanionRuleText : '';
     g.bubbleDismissOnClickSelf = g.bubbleDismissOnClickSelf !== false;
@@ -494,19 +510,41 @@ export function validateState() {
 
     Object.assign(userState, pData);
     delete userState.chatHistory;
+    delete userState.chatHistoryByChat;
     Object.assign(userState, g);
 
-    // Sync live chat history array
-    panelChatHistory.length = 0;
-    if (Array.isArray(pData.chatHistory)) {
-        panelChatHistory.push(...pData.chatHistory);
-    }
+    // Sync live chat history array honoring panelChatScope ('persona' vs 'chat')
+    syncPanelChatHistoryForCurrentScope();
 
     if (typeof userState.favorability !== 'number' || Number.isNaN(userState.favorability)) userState.favorability = 20;
     if (typeof userState.sanity !== 'number' || Number.isNaN(userState.sanity)) userState.sanity = 80;
     if (typeof userState.fatePoints !== 'number' || Number.isNaN(userState.fatePoints)) userState.fatePoints = 1000;
 
     return userState;
+}
+
+export function getCurrentStorageChatKey() {
+    const ctx = getSTContext();
+    const raw = ctx?.chatId || ctx?.chat_id || ctx?.characterId;
+    const key = String(raw !== undefined && raw !== null ? raw : 'default').trim();
+    return key || 'default';
+}
+
+export function syncPanelChatHistoryForCurrentScope() {
+    const settings = getExtensionSettings();
+    const currentP = userState.activePersona || settings.global?.activePersona || DEFAULT_GLOBAL_STATE.activePersona;
+    const pData = getPersonaDataRecord(currentP);
+    const scope = userState.panelChatScope === 'chat' ? 'chat' : 'persona';
+    panelChatHistory.length = 0;
+    if (scope === 'chat') {
+        const ck = getCurrentStorageChatKey();
+        const byChat = pData.chatHistoryByChat && typeof pData.chatHistoryByChat === 'object' ? pData.chatHistoryByChat : {};
+        const arr = Array.isArray(byChat[ck]) ? byChat[ck] : [];
+        panelChatHistory.push(...arr);
+    } else if (Array.isArray(pData.chatHistory)) {
+        panelChatHistory.push(...pData.chatHistory);
+    }
+    return panelChatHistory;
 }
 
 export function saveState(updateUICallback) {
@@ -520,7 +558,7 @@ export function saveState(updateUICallback) {
     }
 
     for (const key of Object.keys(userState)) {
-        if (key === 'chatHistory' || key === 'userName') continue;
+        if (key === 'chatHistory' || key === 'chatHistoryByChat' || key === 'userName') continue;
         if (GLOBAL_KEYS.has(key)) {
             settings.global[key] = userState[key];
         } else {
@@ -543,7 +581,27 @@ export function saveChat() {
     }
 
     const pData = getPersonaDataRecord(currentP);
-    pData.chatHistory = [...panelChatHistory];
+    if (userState.panelChatScope === 'chat') {
+        const ck = getCurrentStorageChatKey();
+        if (!pData.chatHistoryByChat || typeof pData.chatHistoryByChat !== 'object') {
+            pData.chatHistoryByChat = {};
+        }
+        pData.chatHistoryByChat[ck] = [...panelChatHistory];
+        // Prune oldest chat buckets beyond 20 to keep extensionSettings compact
+        const keys = Object.keys(pData.chatHistoryByChat);
+        if (keys.length > 20) {
+            const ranked = keys.map(k => {
+                const list = pData.chatHistoryByChat[k];
+                const lastTs = Array.isArray(list) && list.length > 0 ? (Number(list[list.length - 1]?.ts) || 0) : 0;
+                return { k, lastTs };
+            }).sort((a, b) => b.lastTs - a.lastTs);
+            for (const drop of ranked.slice(20)) {
+                if (drop.k !== ck) delete pData.chatHistoryByChat[drop.k];
+            }
+        }
+    } else {
+        pData.chatHistory = [...panelChatHistory];
+    }
     saveExtensionSettings();
 }
 

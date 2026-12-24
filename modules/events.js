@@ -225,6 +225,7 @@ export const EventManager = {
                 }
             }
             assistantManager.clearAutoEvaluatedSwipes();
+            assistantManager.onChatChanged();
             FastChannel.clearCompletedFloors();
             syncThoughtFoldPrompt();
             syncDesirePrompts();

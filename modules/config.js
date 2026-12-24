@@ -1,9 +1,9 @@
-// modules/config.js — Vanessa Desire Engine v1.2.2 (Sigea-world v4.3.2 full shell) core constants & defaults
+// modules/config.js — Vanessa Desire Engine v1.3.0 (Sigea-world v4.3.3 full shell) core constants & defaults
 
 export const EXTENSION_NAME = 'Vanessa-Desire-Engine';
 export const DISPLAY_NAME = '🦋 梵妮莎的欲望引擎';
-export const EXTENSION_VERSION = '1.2.2';
-export const CORE_SHELL_VERSION = '4.3.2';
+export const EXTENSION_VERSION = '1.3.0';
+export const CORE_SHELL_VERSION = '4.3.3';
 export const SCHEMA_VERSION = 2;
 export const SETTINGS_KEY = 'vanessa_desire_engine';
 export const LEGACY_SIGEA_SETTINGS_KEY = 'sigea_world';
@@ -573,8 +573,10 @@ export const DEFAULT_PERSONA_STATE = {
     memoryArchive: [],
     memorySummary: '',
     chatHistory: [],
+    chatHistoryByChat: {},
     perspectiveNote: '',
     dynamicPool: { lastGenerated: 0, items: [] },
+    dynamicPoolByChat: {},
     lastInjectedStats: { sanity: 80, favorability: 20 },
     lastProcessedMessageId: null,
     selectedWorldbookEntries: [],
@@ -660,15 +662,23 @@ export const DEFAULT_GLOBAL_STATE = {
     // Free-form Companion Output Rules (auto IDE/Override wrapped)
     customCompanionRuleEnabled: true,
     customCompanionRuleText: '',
+    applyTheaterToLilith: false,       // Default OFF: keep Sigea Slots A/B/C isolated from original 5 Lilith personas unless explicitly enabled
+    panelChatScope: 'persona',         // 'persona' (original cross-chat shared per persona) | 'chat' (isolated per chat)
     // Refusal retry guard (default OFF so each floor fires strictly 1 request)
     autoRetryOnRefusal: false,
-    // Unobtrusive Dynamic Cortex Pool (zero background idle API calls; piggybacks on floor comments)
+    enableApiErrorFuse: true,          // Original Lilith 3-strike consecutive API error auto-pause fuse
+    // Unobtrusive Dynamic Cortex Pool (zero background idle API calls by default; piggybacks on floor comments)
     enableDynamicPool: true,
     cortexPiggybackOnComment: true,
     cortexApiPresetName: '',
+    cortexSwitchStrategy: 'bucket_auto', // 'bucket_auto' | 'clear_rebuild' | 'clear_only'
+    cortexAutoRefillEnabled: false,      // Default OFF: zero idle/background API burn; strictly active-foreground gated when enabled
+    cortexBubbleCooldownSec: 180,        // 30..600s configurable proactive bubble cooldown
+    enableOrbStare: false,               // Optional original orb stare jealousy reaction (default OFF)
+    enableIdleReminder: false,           // Optional 3-min active-foreground gentle idle reminder (default OFF)
     dynamicPoolInterval: 20,
-    dynamicPoolCount: 4,
-    dynamicPoolTriggerChance: 80,
+    dynamicPoolCount: 6,
+    dynamicPoolTriggerChance: 40,
     // Floating Bubble Dismiss Controls (no × close button)
     bubbleDismissOnClickSelf: true,
     bubbleDismissOnClickOutside: false,

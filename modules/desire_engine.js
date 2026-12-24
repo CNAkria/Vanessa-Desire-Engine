@@ -3153,6 +3153,10 @@ export const DesireEngine = {
         if (targetMsg) {
             if (!targetMsg.extra || typeof targetMsg.extra !== 'object') targetMsg.extra = {};
             targetMsg.extra.vdeLastPatchSwipe = swipeId;
+            if (!targetMsg.extra.vdePatchedSwipes || typeof targetMsg.extra.vdePatchedSwipes !== 'object') {
+                targetMsg.extra.vdePatchedSwipes = {};
+            }
+            targetMsg.extra.vdePatchedSwipes[String(swipeId)] = true;
         }
 
         persistChatDesireState();

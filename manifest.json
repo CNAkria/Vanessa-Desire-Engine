@@ -4,8 +4,8 @@
   "js": "index.js",
   "css": "style.css",
   "author": "CNAkria",
-  "version": "1.2.2",
-  "description": "梵妮莎的欲望引擎 v1.2.2（全平台 SillyTavern 通用版）：内置 15,677 条主世界书零死锁热升级与 0ms 内存态同步、后置权威动态预算扩容、双层内置预设体系、32 套原版系统与悖论世界观模拟、163 款导演文风、暗网奇物持续槽与跨性别 12 热区躯体敏感档案",
+  "version": "1.3.0",
+  "description": "梵妮莎的欲望引擎 v1.3.0（融合 Sigea-world v4.3.3 快通道底座）：统一莉莉丝原版赛博面板与私聊真多轮双轨架构、大脑皮层按聊天×人格分桶记忆与防空烧、三振 API 自动熔断、正则预设多套管理、自适应场景四选项与中文复合词防误染、内置 15,677 条主世界书与双层预设体系",
   "auto_update": true,
   "homePage": "https://github.com/CNAkria/Vanessa-Desire-Engine"
 }

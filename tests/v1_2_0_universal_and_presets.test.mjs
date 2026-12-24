@@ -316,10 +316,12 @@ await runGate(2, '第二层插件全体预设：通用标准默认与 Sigea×昆
         maxTokens: 16384,
     };
 
-    // Fresh install bootstrap -> universal_default
+    // Fresh install bootstrap -> universal_default (v1.3.0: defaults to original Lilith 'toxic', keeps vanessa placeholder, removes reasoningEffort='none' lock)
     const bootRes = storageMod.bootstrapInitialPluginProfile();
     assert.equal(bootRes.profileId, 'universal_default', 'Fresh install must auto-activate universal_default');
-    assert.equal(storageMod.userState.activePersona, 'vanessa', 'universal_default must set activePersona to vanessa');
+    assert.equal(storageMod.userState.activePersona, 'toxic', 'universal_default must set activePersona to original Lilith toxic');
+    assert.equal(storageMod.userState.reasoningEffort, 'low', 'universal_default must NOT lock reasoningEffort to none');
+    assert.equal(storageMod.userState.fastChannelReasoningEffort, 'low', 'universal_default must NOT lock fastChannelReasoningEffort to none');
     assert.equal(storageMod.userState.enableSigeaBuiltinPack, false, 'universal_default must disable Sigea 423 seed pack');
     assert.equal(storageMod.userState.subApiProtocol, 'standard', 'universal_default must use standard sub-API protocol');
     assert.equal(storageMod.userState.containerCompatMode, 'auto', 'universal_default must use auto container sniffing');

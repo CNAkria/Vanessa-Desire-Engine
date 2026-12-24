@@ -37,6 +37,8 @@ import {
     getEffectiveTheaterContext,
     setPerspectiveFilter,
     recordRecentPersona,
+    getCurrentStorageChatKey,
+    syncPanelChatHistoryForCurrentScope,
     BUILTIN_PLUGIN_PROFILES,
     getAllPluginProfiles,
     applyPluginProfile,
@@ -1018,14 +1020,14 @@ export const UIManager = {
 
         panel.innerHTML = `
             <div class="lilith-panel-header">
-                <span class="lilith-title"><span id="sw-panel-brand-name">梵妮莎的欲望引擎</span> <span style="font-size:10px; color:var(--vde-gold, #d4a359);">v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span><span class="sw-title-sub" id="sw-title-sub">…</span></span>
+                <span class="lilith-title"><span id="sw-panel-brand-name">梵妮莎的欲望引擎</span> <span style="font-size:10px; color:var(--l-gold, #ffd700);">v${esc(UpdateManager.localVersion || EXTENSION_VERSION)}</span><span class="sw-title-sub" id="sw-title-sub">…</span></span>
                 <div style="display:flex; align-items:center; gap:8px; padding:4px 2px; flex-shrink:0;">
                     <span id="lilith-world-toggle" title="外部数据看板" style="cursor:pointer; font-size:17px; padding:4px; display:inline-block;">${userState.isInnerWorld ? '🌟' : '👁️'}</span>
                     <div id="sw-stat-box" title="点击展开/收起好感与理智手动调节" style="position:relative; text-align:right; line-height:1.1; margin-left:2px; cursor:pointer;">
-                        <div class="stat-row" style="color:#ec6e9a">好感 <span id="favor-val">${userState.favorability}</span></div>
-                        <div class="stat-row" style="color:#67e8f9">理智 <span id="sanity-val">${userState.sanity}</span></div>
+                        <div class="stat-row" style="color:var(--l-main, #ff0055)">好感 <span id="favor-val">${userState.favorability}</span></div>
+                        <div class="stat-row" style="color:var(--l-cyan, #00f3ff)">理智 <span id="sanity-val">${userState.sanity}</span></div>
                     </div>
-                    <span id="lilith-panel-close-btn" title="关闭面板" style="cursor:pointer; font-size:17px; padding:4px 2px 4px 4px; display:inline-block; color:#ec6e9a; font-weight:bold;">✕</span>
+                    <span id="lilith-panel-close-btn" title="关闭面板" style="cursor:pointer; font-size:17px; padding:4px 2px 4px 4px; display:inline-block; color:var(--l-main, #ff0055); font-weight:bold;">✕</span>
                 </div>
             </div>
             <div class="scan-line-bg"></div>
@@ -1037,8 +1039,8 @@ export const UIManager = {
                 <div class="lilith-tab" data-target="chat">伴生</div>
                 <div class="lilith-tab" data-target="config">设置</div>
             </div>
-            <div id="sw-companion-subbar" class="sw-companion-subbar" style="display:none;">
-                <button type="button" class="sw-comp-subtab is-active" data-comp-page="chat">颅内对话</button>
+            <div id="sw-companion-subbar" class="sw-companion-subbar">
+                <button type="button" class="sw-comp-subtab active" data-comp-page="chat">颅内对话</button>
                 <button type="button" class="sw-comp-subtab" data-comp-page="tools">战术工具</button>
                 <button type="button" class="sw-comp-subtab" data-comp-page="entity">实体管理</button>
                 <button type="button" class="sw-comp-subtab" data-comp-page="memory">记忆归档</button>
@@ -1100,6 +1102,10 @@ export const UIManager = {
                                     <button type="button" id="sw-custom-rule-clear" class="sw-theater-mini-btn" style="color:#fda4af; border-color:rgba(251,113,133,0.4);">🧹 清空</button>
                                 </div>
                                 <textarea id="sw-theater-slot-c" class="sw-theater-textarea sw-custom-rule-textarea" rows="3" placeholder="直接用大白话写字数、禁词、视角或称呼要求，底层会自动套上最高优先级 IDE/Override 规则壳（与设置页实时同步）...">${esc(userState.customCompanionRuleText || '')}</textarea>
+                                <label style="display:flex; align-items:center; gap:5px; margin-top:4px; font-size:10.5px; color:#cbd5e1; cursor:pointer;">
+                                    <input type="checkbox" id="sw-apply-theater-to-lilith" ${userState.applyTheaterToLilith === true ? 'checked' : ''} style="width:auto; margin:0;">
+                                    <span>同时对原版莉莉丝 5 人格生效（默认关闭：保持原版二次元独立画风）</span>
+                                </label>
                             </div>
                         </div>
                     </div>
@@ -1654,6 +1660,12 @@ export const UIManager = {
                     <button id="cfg-regex-save" class="tool-btn" style="width:60px; border-color:var(--l-cyan); font-size:12px;">归档</button>
                 </div>
                 <details style="margin-top:6px;">
+                    <summary style="font-size:11px; color:#7dd3fc; cursor:pointer;">🧪 实时测试当前提取与替换正则</summary>
+                    <textarea id="cfg-regex-test-input" rows="2" placeholder="粘贴一段测试文本，点击下方按钮立即预览净水与正则提取/替换结果..." style="margin-top:4px; font-size:11px;"></textarea>
+                    <button id="cfg-regex-test-btn" class="tool-btn" style="width:100%; margin-top:4px; font-size:11px; border-color:#38bdf8; color:#bae6fd;">运行正则测试</button>
+                    <div id="cfg-regex-test-output" class="sw-preview-pre">（尚未测试）</div>
+                </details>
+                <details style="margin-top:6px;">
                     <summary style="font-size:11px; color:var(--l-cyan); cursor:pointer;">👁️ 预览当前净水上下文 & 世界书命中</summary>
                     <button id="cfg-preview-refresh" class="tool-btn" style="width:100%; margin-top:5px; font-size:11px;">刷新预览</button>
                     <div id="cfg-preview-box" class="sw-preview-pre">（点击刷新预览）</div>
@@ -1666,6 +1678,18 @@ export const UIManager = {
                 <label style="display:flex; align-items:center; font-size:12px; color:#ccc;"><input type="checkbox" id="cfg-sync-kunlun-preset" ${userState.syncTavernKunlunPreset !== false ? 'checked' : ''} style="width:auto; margin-right:5px;">自动同步酒馆当前昆仑预设沙盒层</label>
                 <label style="display:flex; align-items:center; font-size:12px; color:#ccc;"><input type="checkbox" id="cfg-sync-user-persona-cfg" ${userState.syncUserPersona !== false ? 'checked' : ''} style="width:auto; margin-right:5px;">同步酒馆主控人设描述（含楼层吐槽）</label>
                 <label style="display:flex; align-items:center; font-size:12px; color:#fcd34d;"><input type="checkbox" id="cfg-auto-retry-refusal" ${userState.autoRetryOnRefusal === true ? 'checked' : ''} style="width:auto; margin-right:5px;">上游空回/拦截时自动重试 1 次（默认关闭，严控每楼 1 次请求）</label>
+                <label style="display:flex; align-items:center; font-size:12px; color:#fca5a5;"><input type="checkbox" id="cfg-api-error-fuse" ${userState.enableApiErrorFuse !== false ? 'checked' : ''} style="width:auto; margin-right:5px;">API 连续报错 3 次自动熔断暂停后台请求（默认开启）</label>
+                <div class="sw-row" style="margin-top:4px; align-items:center;">
+                    <span id="cfg-api-fuse-status" style="font-size:10.5px; color:${assistantManager.isApiFuseTripped() ? '#ff4d88' : '#6ee7b7'}; flex:1;">${assistantManager.isApiFuseTripped() ? `⚠️ 已熔断（连续失败 ${assistantManager.consecutiveErrorCount} 次）` : `运行正常（累计报错 ${assistantManager.consecutiveErrorCount}/3）`}</span>
+                    <button type="button" id="cfg-reset-api-fuse" class="tool-btn" style="width:82px; font-size:10.5px; border-color:#fbbf24; color:#fde68a;">复位熔断</button>
+                </div>
+                <div style="margin-top:6px;">
+                    <label style="font-size:12px; color:#ccc;">面板私聊记忆归属:</label>
+                    <select id="cfg-panel-chat-scope">
+                        <option value="persona" ${userState.panelChatScope !== 'chat' ? 'selected' : ''}>按人格跨卡全局共享（原版默认）</option>
+                        <option value="chat" ${userState.panelChatScope === 'chat' ? 'selected' : ''}>按当前聊天独立隔离</option>
+                    </select>
+                </div>
                 <div style="margin-top:6px;">
                     <label style="font-size:12px; color:#ccc;">思维链推理强度 (reasoning_effort):</label>
                     <select id="cfg-reasoning-effort">
@@ -1687,6 +1711,10 @@ export const UIManager = {
                             伴生预设与输出规则自由注入（自动双层 IDE/Override 包壳）
                         </label>
                     </div>
+                    <label style="display:flex; align-items:center; font-size:11px; color:#cbd5e1; margin-bottom:5px;">
+                        <input type="checkbox" id="cfg-apply-theater-to-lilith" ${userState.applyTheaterToLilith === true ? 'checked' : ''} style="width:auto; margin-right:5px;">
+                        剧场槽位 A/B/C 同时对原版莉莉丝 5 人格生效（默认关闭）
+                    </label>
                     <div class="sw-row" style="margin-bottom:5px;">
                         <button type="button" id="cfg-custom-rule-tpl" class="tool-btn" style="flex:1; font-size:10.5px; border-color:rgba(251,191,36,0.5); color:#fde68a;">📋 填入昆仑填空模板</button>
                         <button type="button" id="cfg-custom-rule-clear" class="tool-btn" style="width:68px; font-size:10.5px; border-color:rgba(251,113,133,0.45); color:#fda4af;">🧹 清空</button>
@@ -1696,24 +1724,50 @@ export const UIManager = {
             </div>
 
             <div class="cfg-group">
-                <label style="color:#a78bfa; font-weight:bold;">🧠 大脑皮层（动态构思池 · 零空闲偷跑）</label>
+                <label style="color:#a78bfa; font-weight:bold;">🧠 大脑皮层（动态构思池 · 按聊天×人格隔离）</label>
                 <label style="display:flex; align-items:center; font-size:12px; color:#ccc; margin-bottom:4px;">
                     <input type="checkbox" id="cfg-dynamic-pool" ${userState.enableDynamicPool === true ? 'checked' : ''} style="width:auto; margin-right:5px;">
-                    启用皮层气泡（零后台偷跑 API，仅在最近 2 分钟内活跃阅读时从本地池弹出）
+                    启用皮层气泡（仅在前台 2 分钟内活跃阅读时从本局池弹出）
                 </label>
-                <label style="display:flex; align-items:center; font-size:11.5px; color:#c4b5fd; margin-bottom:6px;">
+                <label style="display:flex; align-items:center; font-size:11.5px; color:#c4b5fd; margin-bottom:4px;">
                     <input type="checkbox" id="cfg-cortex-piggyback" ${userState.cortexPiggybackOnComment !== false ? 'checked' : ''} style="width:auto; margin-right:5px;">
                     随楼层吐槽顺风车合并生成皮层条目（0 额外请求，默认开启）
                 </label>
+                <label style="display:flex; align-items:center; font-size:11.5px; color:#fde68a; margin-bottom:6px;">
+                    <input type="checkbox" id="cfg-cortex-auto-refill" ${userState.cortexAutoRefillEnabled === true ? 'checked' : ''} style="width:auto; margin-right:5px;">
+                    允许前台亮屏定时自动补货（默认关闭；息屏或 2 分钟无操作强制 0 请求）
+                </label>
                 <div style="margin-bottom:6px;">
-                    <label style="font-size:11px; color:#cbd5e1;">皮层专属 API 预设（手动重构时生效）:</label>
+                    <label style="font-size:11px; color:#cbd5e1;">切卡 / 切换聊天时皮层行为:</label>
+                    <select id="cfg-cortex-switch-strategy">
+                        <option value="bucket_auto" ${(userState.cortexSwitchStrategy || 'bucket_auto') === 'bucket_auto' ? 'selected' : ''}>按聊天×人格独立缓存；无缓存新卡首切自动构思 1 次（推荐）</option>
+                        <option value="clear_rebuild" ${userState.cortexSwitchStrategy === 'clear_rebuild' ? 'selected' : ''}>切卡立即清空旧池并重新构思 1 次</option>
+                        <option value="clear_only" ${userState.cortexSwitchStrategy === 'clear_only' ? 'selected' : ''}>切卡仅清空显示，不自动发请求</option>
+                    </select>
+                </div>
+                <div style="margin-bottom:6px;">
+                    <label style="font-size:11px; color:#cbd5e1;">皮层专属 API 预设（重构时生效）:</label>
                     <select id="cfg-cortex-api-preset">
                         <option value="" ${!userState.cortexApiPresetName ? 'selected' : ''}>直接复用当前伴生 API（默认）</option>
                         ${(userState.apiPresets || []).map(p => `<option value="${esc(p.name)}" ${userState.cortexApiPresetName === p.name ? 'selected' : ''}>独立预设：${esc(p.name)}</option>`).join('')}
                     </select>
                 </div>
-                <div style="font-size:10px; color:#888;">阅读期冒泡节奏参考: <span id="cfg-pool-interval-val">${userState.dynamicPoolInterval ?? 20}</span> 分钟</div>
-                <input type="range" id="cfg-pool-interval" min="10" max="60" step="5" value="${userState.dynamicPoolInterval ?? 20}" style="accent-color:#a78bfa;">
+                <div style="font-size:10.5px; color:#cbd5e1;">触发冒泡概率: <span id="cfg-dyn-trigger-val">${userState.dynamicPoolTriggerChance ?? 40}</span>%</div>
+                <input type="range" id="cfg-dyn-trigger" min="1" max="100" step="1" value="${userState.dynamicPoolTriggerChance ?? 40}" style="accent-color:#a78bfa;">
+                <div style="font-size:10.5px; color:#cbd5e1; margin-top:4px;">主动冒泡冷却: <span id="cfg-cortex-cooldown-val">${userState.cortexBubbleCooldownSec ?? 180}</span> 秒</div>
+                <input type="range" id="cfg-cortex-cooldown" min="30" max="600" step="15" value="${userState.cortexBubbleCooldownSec ?? 180}" style="accent-color:#a78bfa;">
+                <div style="font-size:10px; color:#888; margin-top:4px;">定时补货/节奏参考间隔: <span id="cfg-pool-interval-val">${userState.dynamicPoolInterval ?? 20}</span> 分钟</div>
+                <input type="range" id="cfg-pool-interval" min="5" max="60" step="5" value="${userState.dynamicPoolInterval ?? 20}" style="accent-color:#a78bfa;">
+                <div style="display:flex; flex-direction:column; gap:4px; margin-top:6px; padding-top:6px; border-top:1px dashed rgba(255,255,255,0.08);">
+                    <label style="display:flex; align-items:center; font-size:11px; color:#fda4af; margin:0;">
+                        <input type="checkbox" id="cfg-orb-stare" ${userState.enableOrbStare === true ? 'checked' : ''} style="width:auto; margin-right:5px;">
+                        悬浮球盯视吃醋变红（停留 2.5 秒触发「盯.........」，纯本地默认关）
+                    </label>
+                    <label style="display:flex; align-items:center; font-size:11px; color:#93c5fd; margin:0;">
+                        <input type="checkbox" id="cfg-idle-reminder" ${userState.enableIdleReminder === true ? 'checked' : ''} style="width:auto; margin-right:5px;">
+                        亮屏 3 分钟轻提醒气泡（不扣好感、0 API，默认关）
+                    </label>
+                </div>
                 <div class="sw-row" style="margin-top:6px;">
                     <span style="font-size:11px; color:#aaa; white-space:nowrap;">每次生成条数 (1~50):</span>
                     <input type="number" id="cfg-pool-count" min="1" max="50" value="${userState.dynamicPoolCount ?? 6}" style="max-width:74px;">
@@ -1724,7 +1778,7 @@ export const UIManager = {
                     <button id="cfg-cortex-clear" class="tool-btn" style="width:96px; border-color:#fb7185; color:#fda4af; font-size:11px;">🧹 清空皮层池</button>
                 </div>
                 <details style="margin-top:6px;">
-                    <summary style="font-size:11px; color:#c4b5fd; cursor:pointer;">🧪 查看皮层快照（最多保留 200 条）</summary>
+                    <summary style="font-size:11px; color:#c4b5fd; cursor:pointer;">🧪 查看当前局皮层快照（最多保留 200 条）</summary>
                     <div id="cfg-cortex-snapshot" class="sw-preview-pre">（尚未生成皮层构思条目）</div>
                 </details>
             </div>
@@ -2073,6 +2127,12 @@ export const UIManager = {
             this.setCustomCompanionRule({ text: '' });
             this.showToast('已清空自定义伴生规则');
         });
+        $id('sw-apply-theater-to-lilith')?.addEventListener('change', (e) => {
+            userState.applyTheaterToLilith = e.target.checked;
+            saveState();
+            const cfgCb = $id('cfg-apply-theater-to-lilith');
+            if (cfgCb) cfgCb.checked = userState.applyTheaterToLilith;
+        });
     },
 
     setCustomCompanionRule({ enabled = null, text = null, skipElId = '' } = {}) {
@@ -2166,8 +2226,8 @@ export const UIManager = {
             }
         }
 
-        // Open centered modal & activate 伴生 -> 颅内对话 tab
-        if (userState.isInnerWorld) this.toggleWorld();
+        // Open centered modal & activate 伴生 -> 颅内对话 tab (immediate inner-world exit avoids 300ms timer race)
+        if (userState.isInnerWorld) this.exitInnerWorldImmediate();
         this.openPrimaryTab('chat');
 
         this.renderQuoteBanner();
@@ -2624,7 +2684,9 @@ export const UIManager = {
         const target = $id(`page-${valid}`);
         if (target) { target.classList.add('active'); target.scrollTop = 0; }
         $id('sw-companion-subbar')?.querySelectorAll('.sw-comp-subtab').forEach(b => {
-            b.classList.toggle('is-active', b.dataset.compPage === valid);
+            const on = b.dataset.compPage === valid;
+            b.classList.toggle('active', on);
+            b.classList.toggle('is-active', on);
         });
         if (valid === 'entity') this.refreshWorldbookDisplay();
         if (valid === 'memory') this.renderMemoryUI();
@@ -2638,7 +2700,10 @@ export const UIManager = {
 
         p.querySelectorAll('.lilith-tab').forEach(t => t.classList.toggle('active', t.dataset.target === tabTarget));
         const compBar = $id('sw-companion-subbar');
-        if (compBar) compBar.style.display = isCompSub ? 'flex' : 'none';
+        if (compBar) {
+            compBar.style.removeProperty('display');
+            compBar.classList.toggle('is-visible', isCompSub && !userState.isInnerWorld);
+        }
 
         if (isCompSub) {
             this.switchCompanionSubPage(rawName);
@@ -2655,21 +2720,37 @@ export const UIManager = {
         this.syncPanelBrandTitle(tabTarget);
     },
 
+    exitInnerWorldImmediate() {
+        this._worldToggleToken = (this._worldToggleToken || 0) + 1;
+        this._isToggling = false;
+        const p = $id(panelId);
+        if (userState.isInnerWorld) {
+            userState.isInnerWorld = false;
+            saveState();
+        }
+        p?.classList.remove('world-sink-effect', 'world-transitioning');
+        const tabsBar = p?.querySelector('.lilith-tabs');
+        const contentArea = p?.querySelector('.lilith-content-area');
+        const innerWorld = $id('lilith-inner-world');
+        const worldToggle = $id('lilith-world-toggle');
+        const compBar = $id('sw-companion-subbar');
+        if (tabsBar) tabsBar.style.display = '';
+        if (contentArea) contentArea.style.display = '';
+        if (innerWorld) innerWorld.style.display = 'none';
+        if (worldToggle) worldToggle.textContent = '👁️';
+        if (compBar) {
+            const activePrimary = p?.querySelector?.('.lilith-tab.active')?.dataset?.target;
+            compBar.style.removeProperty('display');
+            compBar.classList.toggle('is-visible', activePrimary === 'chat');
+        }
+    },
+
     openPrimaryTab(tabName = 'desire') {
         this.openModal();
         const p = $id(panelId);
         if (!p) return;
-        if (userState.isInnerWorld) {
-            userState.isInnerWorld = false;
-            saveState();
-            const tabsBar = p.querySelector('.lilith-tabs');
-            const contentArea = p.querySelector('.lilith-content-area');
-            const innerWorld = $id('lilith-inner-world');
-            const worldToggle = $id('lilith-world-toggle');
-            if (tabsBar) tabsBar.style.display = '';
-            if (contentArea) contentArea.style.display = '';
-            if (innerWorld) innerWorld.style.display = 'none';
-            if (worldToggle) worldToggle.textContent = '👁️';
+        if (userState.isInnerWorld || this._isToggling) {
+            this.exitInnerWorldImmediate();
         }
         this.switchPrimaryTab(tabName);
     },
@@ -2747,6 +2828,24 @@ export const UIManager = {
         avatar.addEventListener('mousedown', onDown);
         avatar.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); onDown(e); }, { passive: false });
         avatar.addEventListener('contextmenu', (e) => e.preventDefault());
+        // Optional original Lilith orb stare jealousy effect (default OFF, 0 API, no stat penalty)
+        let stareTimer = null;
+        const clearStare = () => {
+            if (stareTimer) { clearTimeout(stareTimer); stareTimer = null; }
+            avatar.classList.remove('lilith-jealous');
+        };
+        avatar.addEventListener('mouseenter', () => {
+            if (userState.enableOrbStare !== true || this.isLocked || userState.hideAvatar !== false) return;
+            clearStare();
+            stareTimer = setTimeout(() => {
+                stareTimer = null;
+                if (userState.enableOrbStare !== true || this.isLocked) return;
+                avatar.classList.add('lilith-jealous');
+                this.showBubble('盯.........', '#ff0055');
+            }, 2500);
+        });
+        avatar.addEventListener('mouseleave', clearStare);
+        avatar.addEventListener('mousedown', clearStare);
         panel.addEventListener('mousedown', onDown);
         panel.addEventListener('touchstart', onDown, { passive: true });
     },
@@ -2894,7 +2993,12 @@ export const UIManager = {
 
     updateViewportMetrics() {
         const p = $id(panelId);
-        if (!p || !p.classList.contains('lilith-panel-centered')) return;
+        if (!p) return;
+        if (!p.classList.contains('lilith-panel-centered')) {
+            p.style.removeProperty('top');
+            p.style.removeProperty('max-height');
+            return;
+        }
         const vv = window.visualViewport;
         const keyboardOpen = vv && (window.innerHeight - vv.height) > 120;
         if (keyboardOpen) {
@@ -2905,7 +3009,11 @@ export const UIManager = {
         } else {
             p.style.removeProperty('top');
             p.style.removeProperty('max-height');
-            p.style.height = `${userState.panelHeight || 540}px`;
+            if (window.innerWidth <= 820) {
+                p.style.removeProperty('height');
+            } else {
+                p.style.height = `${userState.panelHeight || 540}px`;
+            }
         }
     },
 
@@ -3409,9 +3517,17 @@ export const UIManager = {
             this.refreshStaticConfig();
             this.showBubble(`正则方案 ${name} 已归档`, 'var(--l-cyan)');
         });
+        on('cfg-regex-test-btn', 'click', () => {
+            const raw = String($id('cfg-regex-test-input')?.value || '');
+            const outEl = $id('cfg-regex-test-output');
+            if (!outEl) return;
+            if (!raw.trim()) { outEl.textContent = '（请先在上方输入框粘贴测试文本）'; return; }
+            const purified = purifyMessage(raw, userState);
+            outEl.textContent = purified || '（过滤后结果为空）';
+        });
         on('cfg-preview-refresh', 'click', () => this.renderContextPreview());
 
-        // Kunlun 1.2r toggles + Refusal Retry + Custom Companion Rules (bidirectional sync with Slot C)
+        // Kunlun 1.2r toggles + Refusal Retry + 3-strike Fuse + Panel Chat Scope + Custom Companion Rules (bidirectional sync with Slot C)
         on('cfg-kunlun-jb', 'change', (e) => { userState.kunlunJailbreakEnabled = e.target.checked; saveState(); this.syncSettingsDrawerValues(); });
         on('cfg-sync-kunlun-preset', 'change', (e) => { userState.syncTavernKunlunPreset = e.target.checked; saveState(); });
         on('cfg-sync-user-persona-cfg', 'change', (e) => {
@@ -3424,6 +3540,29 @@ export const UIManager = {
             userState.autoRetryOnRefusal = e.target.checked;
             saveState();
             this.syncSettingsDrawerValues();
+        });
+        on('cfg-api-error-fuse', 'change', (e) => {
+            userState.enableApiErrorFuse = e.target.checked;
+            if (!e.target.checked) assistantManager.resetErrorState();
+            saveState();
+            this.refreshApiFuseStatus();
+        });
+        on('cfg-reset-api-fuse', 'click', () => {
+            assistantManager.resetErrorState();
+            this.showToast('已复位伴生 API 熔断状态', 'success');
+        });
+        on('cfg-panel-chat-scope', 'change', (e) => {
+            userState.panelChatScope = e.target.value === 'chat' ? 'chat' : 'persona';
+            saveState();
+            syncPanelChatHistoryForCurrentScope();
+            this.restoreChatHistory();
+            this.showToast(userState.panelChatScope === 'chat' ? '面板私聊已切换为按当前聊天独立隔离' : '面板私聊已切换为按人格跨卡全局共享', 'info');
+        });
+        on('cfg-apply-theater-to-lilith', 'change', (e) => {
+            userState.applyTheaterToLilith = e.target.checked;
+            saveState();
+            const swCb = $id('sw-apply-theater-to-lilith');
+            if (swCb) swCb.checked = userState.applyTheaterToLilith;
         });
         on('cfg-reasoning-effort', 'change', (e) => { userState.reasoningEffort = e.target.value; saveState(); this.syncSettingsDrawerValues(); });
         on('cfg-perspective-mode', 'change', (e) => { userState.perspectiveMode = e.target.value; saveState(); this.syncSettingsDrawerValues(); });
@@ -3447,7 +3586,7 @@ export const UIManager = {
             this.showToast('已清空自定义伴生规则');
         });
 
-        // Dynamic Cortex Pool (zero idle API, piggyback on comments, uncapped count 1~50, dedicated API preset)
+        // Dynamic Cortex Pool (chat×persona bucketed, zero idle API by default, piggyback + optional foreground refill)
         on('cfg-dynamic-pool', 'change', (e) => {
             userState.enableDynamicPool = e.target.checked;
             saveState();
@@ -3458,18 +3597,44 @@ export const UIManager = {
             saveState();
             this.syncSettingsDrawerValues();
         });
+        on('cfg-cortex-auto-refill', 'change', (e) => {
+            userState.cortexAutoRefillEnabled = e.target.checked;
+            saveState();
+        });
+        on('cfg-cortex-switch-strategy', 'change', (e) => {
+            userState.cortexSwitchStrategy = ['bucket_auto', 'clear_rebuild', 'clear_only'].includes(e.target.value) ? e.target.value : 'bucket_auto';
+            saveState();
+        });
         on('cfg-cortex-api-preset', 'change', (e) => {
             userState.cortexApiPresetName = e.target.value || '';
             saveState();
             this.syncSettingsDrawerValues();
         });
+        on('cfg-dyn-trigger', 'input', (e) => {
+            userState.dynamicPoolTriggerChance = Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 40));
+            const v = $id('cfg-dyn-trigger-val'); if (v) v.textContent = userState.dynamicPoolTriggerChance;
+            saveState();
+        });
+        on('cfg-cortex-cooldown', 'input', (e) => {
+            userState.cortexBubbleCooldownSec = Math.max(30, Math.min(600, parseInt(e.target.value, 10) || 180));
+            const v = $id('cfg-cortex-cooldown-val'); if (v) v.textContent = userState.cortexBubbleCooldownSec;
+            saveState();
+        });
         on('cfg-pool-interval', 'input', (e) => {
-            userState.dynamicPoolInterval = Math.max(10, Math.min(60, parseInt(e.target.value, 10) || 20));
+            userState.dynamicPoolInterval = Math.max(5, Math.min(60, parseInt(e.target.value, 10) || 20));
             const v = $id('cfg-pool-interval-val'); if (v) v.textContent = userState.dynamicPoolInterval;
             saveState();
         });
+        on('cfg-orb-stare', 'change', (e) => {
+            userState.enableOrbStare = e.target.checked;
+            saveState();
+        });
+        on('cfg-idle-reminder', 'change', (e) => {
+            userState.enableIdleReminder = e.target.checked;
+            saveState();
+        });
         on('cfg-pool-count', 'change', (e) => {
-            userState.dynamicPoolCount = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 4));
+            userState.dynamicPoolCount = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 6));
             e.target.value = userState.dynamicPoolCount;
             saveState();
             this.syncSettingsDrawerValues();
@@ -3500,9 +3665,10 @@ export const UIManager = {
         });
         on('cfg-save', 'click', () => {
             userState.apiConfig = readApi();
+            assistantManager.resetErrorState();
             saveState();
             this.syncSettingsDrawerValues();
-            this.setCfgMsg('配置已保存。');
+            this.setCfgMsg('配置已保存（API 熔断计数已自动复位）。');
         });
         on('cfg-test', 'click', async () => {
             this.setCfgMsg('⏳ 正在测试连接…');
@@ -3802,15 +3968,7 @@ export const UIManager = {
     },
 
     openLayoutWorkshop() {
-        if (userState.isInnerWorld) this.toggleWorld();
-        const p = $id(panelId);
-        if (p && !p.classList.contains('active')) {
-            this.openModal();
-        }
-        if (p) {
-            p.querySelectorAll('.lilith-tab').forEach(t => t.classList.toggle('active', t.dataset.target === 'config'));
-            p.querySelectorAll('.lilith-content-area > .lilith-page').forEach(pg => pg.classList.toggle('active', pg.id === 'page-config'));
-        }
+        this.openPrimaryTab('config');
         const outerDesign = $id('cfg-bubble-design-details');
         if (outerDesign) outerDesign.open = true;
         const details = $id('cfg-layout-gallery-details');
@@ -3925,17 +4083,36 @@ export const UIManager = {
         }
     },
 
+    refreshApiFuseStatus() {
+        const el = $id('cfg-api-fuse-status');
+        if (!el) return;
+        const tripped = assistantManager.isApiFuseTripped();
+        el.style.color = tripped ? '#ff4d88' : '#6ee7b7';
+        el.textContent = tripped
+            ? `⚠️ 已熔断（连续报错 ${assistantManager.consecutiveErrorCount} 次${assistantManager.lastApiErrorText ? `：${assistantManager.lastApiErrorText.slice(0, 32)}` : ''}）`
+            : `运行正常（累计报错 ${assistantManager.consecutiveErrorCount}/3）`;
+    },
+
     renderCortexSnapshot() {
         const el = $id('cfg-cortex-snapshot');
         if (!el) return;
+        const persona = getActivePersona();
+        const chatKey = getCurrentStorageChatKey();
         const pool = userState.dynamicPool;
         const items = Array.isArray(pool?.items) ? pool.items : [];
+        const header = `当前归属：${persona?.name || userState.activePersona} ｜ 聊天桶：${chatKey}（共 ${items.length} 条）`;
         if (items.length === 0) {
-            el.textContent = '（尚未生成皮层构思条目）';
+            el.textContent = `${header}\n（当前聊天尚未生成皮层构思条目）`;
             return;
         }
         const tsStr = pool.lastGenerated ? new Date(pool.lastGenerated).toLocaleString() : '-';
-        el.textContent = `上次更新：${tsStr}\n` + items.map((it, idx) => `${idx + 1}. [${it.type}/${it.emotion}] ${it.text}`).join('\n');
+        el.textContent = `${header}\n上次更新：${tsStr}\n` + items.map((it, idx) => {
+            const deltas = [];
+            if (it.deltaF) deltas.push(`好感${it.deltaF > 0 ? '+' : ''}${it.deltaF}`);
+            if (it.deltaS) deltas.push(`理智${it.deltaS > 0 ? '+' : ''}${it.deltaS}`);
+            const statTag = deltas.length > 0 ? ` (${deltas.join(' / ')})` : '';
+            return `${idx + 1}. [${it.type}/${it.emotion}]${statTag} ${it.text}`;
+        }).join('\n');
     },
 
     refreshLockDisplay() {
@@ -4085,7 +4262,11 @@ export const UIManager = {
             const row = document.createElement('div');
             row.className = 'inv-item';
             row.title = item.desc;
-            row.innerHTML = `<span style="color:${item.info?.color || '#888'}; flex-shrink:0;">[${esc(item.info?.name || '未知')}]</span><span style="margin-left:5px; color:#ddd;">${esc(item.name)}</span>`;
+            const fallbackInfo = item.source === 'x15_gacha'
+                ? { name: '暗网奇物', color: '#ff2a85' }
+                : (item.source === 'sese_gacha' ? { name: '情趣物品', color: '#f472b6' } : { name: '未知', color: '#888' });
+            const info = item.info?.name ? item.info : fallbackInfo;
+            row.innerHTML = `<span style="color:${info.color || '#888'}; flex-shrink:0;">[${esc(info.name || '未知')}]</span><span style="margin-left:5px; color:#ddd;">${esc(item.name)}</span>`;
             list.appendChild(row);
         });
     },
@@ -4178,6 +4359,7 @@ export const UIManager = {
                                 <div class="vde-ext-gacha-title"><b>${esc(it.name)}</b> <span class="vde-badge-sm">${esc(it.quality || it.type || '精选')}</span></div>
                                 <div class="vde-ext-gacha-desc">${esc(it.description || '')}</div>
                                 <div class="vde-ext-gacha-ops">
+                                    <button type="button" class="vde-btn-xs" data-vde-gact="bag-sese" data-id="${esc(it.id)}">🎒 存背包</button>
                                     <button type="button" class="vde-btn-xs" data-vde-gact="inject-sese" data-id="${esc(it.id)}">📦 具现投放到本轮微操</button>
                                     <button type="button" class="vde-btn-xs" data-vde-gact="fill-sese" data-id="${esc(it.id)}">✍️ 填入输入框</button>
                                 </div>
@@ -4232,6 +4414,7 @@ export const UIManager = {
                         id: `x15_${it.code}`,
                         name: it.name,
                         tier: 'darkweb_x15',
+                        info: { name: '暗网奇物', color: '#ff2a85' },
                         source: 'x15_gacha',
                         desc: it.summary || String(it.content || '').slice(0, 180),
                         summary: it.summary || String(it.content || '').slice(0, 180),
@@ -4251,10 +4434,25 @@ export const UIManager = {
                 }
                 return;
             }
-            if (act === 'inject-sese' || act === 'fill-sese') {
+            if (act === 'bag-sese' || act === 'inject-sese' || act === 'fill-sese') {
                 const it = SESE_GACHA_ITEMS_630.find(x => x.id === btn.dataset.id);
                 if (!it) return;
-                if (act === 'inject-sese') {
+                if (act === 'bag-sese') {
+                    if (!Array.isArray(userState.gachaInventory)) userState.gachaInventory = [];
+                    userState.gachaInventory.push({
+                        id: `sese_${it.id}`,
+                        name: it.name,
+                        tier: 'sese_630',
+                        info: { name: '情趣物品', color: '#f472b6' },
+                        source: 'sese_gacha',
+                        desc: it.description || '',
+                        summary: it.description || '',
+                    });
+                    saveState();
+                    this.renderInventory();
+                    DesireWorkspace.refreshAllMounted();
+                    this.showBubble(`已存入共用随身背包：${it.name}`);
+                } else if (act === 'inject-sese') {
                     DesireEngine.queueItemInjection({ id: `sese_${it.id}`, name: it.name, source: 'sese_gacha', summary: it.description });
                     syncDesirePrompts();
                     OptionDock.mountOrUpdate();
@@ -4317,7 +4515,7 @@ export const UIManager = {
         const wrapper = $id(containerId);
         if (!wrapper) return;
         const persona = getActivePersona();
-        wrapper.classList.remove('theme-toxic', 'theme-wife', 'theme-brat', 'theme-imouto', 'theme-meme', 'theme-sigea');
+        wrapper.classList.remove('theme-toxic', 'theme-wife', 'theme-brat', 'theme-imouto', 'theme-meme', 'theme-vanessa', 'theme-sigea');
         if (persona.source === 'lilith') {
             wrapper.classList.add(`theme-${persona.lilithKey || persona.id}`);
             wrapper.style.removeProperty('--l-main');
@@ -4380,6 +4578,7 @@ export const UIManager = {
     toggleWorld() {
         if (this._isToggling) return;
         this._isToggling = true;
+        const token = (this._worldToggleToken = (this._worldToggleToken || 0) + 1);
         const toggle = $id('lilith-world-toggle');
         const tabs = document.querySelector(`#${panelId} .lilith-tabs`);
         const content = document.querySelector(`#${panelId} .lilith-content-area`);
@@ -4390,10 +4589,14 @@ export const UIManager = {
         panel?.classList.add('world-sink-effect', 'world-transitioning');
         if (toggle) toggle.textContent = userState.isInnerWorld ? '🌟' : '👁️';
         setTimeout(() => {
+            if (this._worldToggleToken !== token) return;
             const compBar = $id('sw-companion-subbar');
             if (userState.isInnerWorld) {
                 if (tabs) tabs.style.display = 'none';
-                if (compBar) compBar.style.display = 'none';
+                if (compBar) {
+                    compBar.style.removeProperty('display');
+                    compBar.classList.remove('is-visible');
+                }
                 if (content) content.style.display = 'none';
                 if (iw) {
                     iw.style.display = 'flex';
@@ -4401,15 +4604,17 @@ export const UIManager = {
                     InnerWorldManager.render(iw, this.showBubble.bind(this), this.showStatusChange.bind(this));
                 }
             } else {
-                if (tabs) tabs.style.display = 'flex';
-                if (content) content.style.display = 'flex';
+                if (tabs) tabs.style.display = '';
+                if (content) content.style.display = '';
                 if (compBar) {
                     const activePrimary = panel?.querySelector?.('.lilith-tab.active')?.dataset?.target;
-                    compBar.style.display = activePrimary === 'chat' ? 'flex' : 'none';
+                    compBar.style.removeProperty('display');
+                    compBar.classList.toggle('is-visible', activePrimary === 'chat');
                 }
                 if (iw) iw.style.display = 'none';
             }
             setTimeout(() => {
+                if (this._worldToggleToken !== token) return;
                 panel?.classList.remove('world-sink-effect', 'world-transitioning');
                 this._isToggling = false;
             }, 600);
@@ -4614,11 +4819,12 @@ export const UIManager = {
     showStatusChange(msg, color = '#ff0055') {
         const avatar = $id(avatarId);
         if (!avatar || avatar.style.display === 'none') return;
+        const host = $id(containerId) || avatar.parentElement || document.body;
         const t = document.createElement('div');
         t.className = 'status-toast';
         t.style.color = color;
         t.textContent = msg;
-        avatar.appendChild(t);
+        host.appendChild(t);
         setTimeout(() => t.remove(), 1500);
     },
 
@@ -4693,7 +4899,7 @@ export const UIManager = {
             img?.addEventListener('error', () => { const fb = resolveAssetUrl(FALLBACK_AVATAR); if (img.src !== fb) img.src = fb; });
         } else {
             node.className = `msg user ${personaClassFor(persona)} user-msg-no-avatar`;
-            node.innerHTML = `<div class="lilith-chat-content"><div class="l-speech-text">${formatRichText(text)}</div></div>`;
+            node.innerHTML = `<div class="lilith-chat-content"><div class="l-speech-text">${formatInlineRichText(text)}</div></div>`;
         }
         div.appendChild(node);
         div.scrollTop = div.scrollHeight;

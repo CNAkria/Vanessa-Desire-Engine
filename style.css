@@ -55,6 +55,25 @@
     --l-font: 'Courier New', monospace;
 }
 
+/* 6. 🦋 梵妮莎占位主题 (暗红紫金赛博) */
+.theme-vanessa {
+    --l-main: #ec4899;
+    --l-cyan: #c084fc;
+    --l-bubble-bg: rgba(24, 6, 18, 0.94);
+    --l-text: #fce7f3;
+    --l-shadow: 0 0 30px rgba(236, 72, 153, 0.55);
+}
+
+#lilith-wrapper-cn > .status-toast {
+    position: absolute;
+    top: -24px;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 100001;
+}
+
 #lilith-bubble-cn.special-event {
     background: linear-gradient(135deg, rgba(20, 0, 5, 0.95) 0%, rgba(60, 0, 30, 0.95) 100%);
     border-left-width: 6px;
@@ -1856,8 +1875,10 @@ div.lilith-chat-ui:hover {
 #lilith-panel-cn .lilith-tabs {
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 3px 4px;
+    gap: 3px;
+    padding: 4px 6px;
+    background: rgba(0, 0, 0, 0.88);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 #lilith-panel-cn .lilith-tab {
     flex: 1 1 0;
@@ -1866,34 +1887,45 @@ div.lilith-chat-ui:hover {
     text-align: center;
     white-space: nowrap;
     font-size: 11px;
+    font-weight: 600;
+    color: rgba(226, 232, 240, 0.72);
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 5px;
     user-select: none;
     -webkit-touch-callout: none;
+    transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+#lilith-panel-cn .lilith-tab:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+#lilith-panel-cn .lilith-tab.active {
+    color: var(--l-cyan, #00f3ff);
+    background: rgba(0, 243, 255, 0.12);
+    border-color: rgba(0, 243, 255, 0.45);
+    text-shadow: 0 0 8px var(--l-cyan, #00f3ff);
+    box-shadow: inset 0 0 8px rgba(0, 243, 255, 0.14);
 }
 #lilith-panel-cn .lilith-tab.vde-primary-tab {
-    flex: 1.12 1 0;
+    flex: 1.1 1 0;
     padding: 6px 4px;
-    color: #f48fb1;
-    background: transparent;
-    border: 1px solid transparent;
+    color: rgba(248, 224, 236, 0.88);
+    border-color: rgba(255, 255, 255, 0.1);
     font-weight: 700;
-}
-#lilith-panel-cn .lilith-tab.vde-primary-tab:not(.active) {
-    background: transparent;
-    border: 1px solid transparent;
-    color: #f48fb1;
-}
-#lilith-panel-cn .lilith-tab.vde-primary-tab:not(.active):hover {
-    color: #fff1f6;
-    background: rgba(217, 70, 120, 0.12);
 }
 #lilith-panel-cn .lilith-tab.vde-primary-tab.active {
     color: #ffffff;
-    background: rgba(217, 70, 120, 0.28);
-    border-color: rgba(236, 110, 154, 0.62);
-    text-shadow: 0 0 8px rgba(217, 70, 120, 0.4);
+    background: rgba(255, 0, 85, 0.22);
+    background: color-mix(in srgb, var(--l-main, #ff0055) 24%, rgba(0, 0, 0, 0.55));
+    border-color: var(--l-main, #ff0055);
+    text-shadow: 0 0 8px var(--l-main, #ff0055);
+    box-shadow: inset 0 0 10px rgba(255, 0, 85, 0.2);
 }
 #lilith-panel-cn .scan-line-bg {
-    display: none !important;
+    display: block;
+    opacity: 0.22;
 }
 #page-desire.lilith-page,
 #page-achievements.lilith-page,
@@ -5192,46 +5224,6 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     box-shadow: 0 0 10px rgba(255, 0, 85, 0.28);
 }
 
-.sw-vc-fold-btn {
-    appearance: none;
-    width: 26px;
-    height: 26px;
-    min-width: 26px;
-    margin-left: auto;
-    flex-shrink: 0;
-    padding: 0;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    background: rgba(0, 0, 0, 0.32);
-    color: #f1f5f9;
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    touch-action: manipulation;
-    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
-}
-
-.sw-vc-fold-btn:active {
-    transform: scale(0.92);
-}
-
-.sw-void-core-dock.dash-style-parchment .sw-vc-fold-btn,
-.sw-void-core-dock.dash-style-ink .sw-vc-fold-btn {
-    border-color: rgba(41, 37, 36, 0.28);
-    background: rgba(41, 37, 36, 0.08);
-    color: #292524;
-}
-
-.sw-vc-fold-chevron {
-    display: inline-block;
-    line-height: 1;
-    pointer-events: none;
-}
-
 .sw-vc-legacy-notice {
     font-size: 10.5px;
     padding: 3px 8px;
@@ -5360,12 +5352,6 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     }
     .sw-vc-pill-ico {
         font-size: 10.5px;
-    }
-    .sw-vc-fold-btn {
-        width: 24px;
-        height: 24px;
-        min-width: 24px;
-        font-size: 12px;
     }
     .sw-void-core-dock[data-tab-count="3"] .sw-vc-lbl-extra,
     .sw-void-core-dock[data-tab-count="4"] .sw-vc-lbl-extra,
@@ -5643,9 +5629,13 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 }
 
 @media screen and (max-width: 600px) {
-    #lilith-wrapper-cn {
-        width: auto !important;
-        min-width: 0 !important;
+    #lilith-wrapper-cn:has(#lilith-panel-cn.lilith-panel-centered.active) {
+        width: auto;
+        min-width: 0;
+    }
+    #lilith-wrapper-cn:not(:has(#lilith-panel-cn.lilith-panel-centered.active)) #lilith-panel-cn.active {
+        width: min(94vw, 390px);
+        min-width: min(90vw, 300px);
     }
 }
 
@@ -8217,19 +8207,22 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 /* Companion Sub-Navigation Bar (inside Companion page) */
 .sw-companion-subbar {
     flex-shrink: 0;
-    display: grid;
+    display: none;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
-    padding: 6px 8px;
-    background: rgba(255, 255, 255, 0.03);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 5px 8px;
+    background: rgba(0, 0, 0, 0.55);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sw-companion-subbar.is-visible {
+    display: grid;
 }
 .sw-comp-subtab {
     appearance: none;
-    border: 1px solid transparent;
-    background: transparent;
-    color: rgba(235, 228, 240, 0.68);
-    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.02);
+    color: rgba(226, 232, 240, 0.72);
+    border-radius: 5px;
     padding: 5px 4px;
     font-size: 11px;
     font-weight: 600;
@@ -8238,16 +8231,19 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     cursor: pointer;
     user-select: none;
     -webkit-touch-callout: none;
-    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 .sw-comp-subtab:hover {
-    color: #f3eef5;
-    background: rgba(255, 255, 255, 0.05);
-}
-.sw-comp-subtab.active {
     color: #ffffff;
-    background: rgba(217, 70, 120, 0.16);
-    border-color: rgba(236, 110, 154, 0.42);
+    background: rgba(255, 255, 255, 0.07);
+}
+.sw-comp-subtab.active,
+.sw-comp-subtab.is-active {
+    color: var(--l-cyan, #00f3ff);
+    background: rgba(0, 243, 255, 0.12);
+    border-color: var(--l-main, #ff0055);
+    text-shadow: 0 0 6px var(--l-cyan, #00f3ff);
+    box-shadow: inset 0 0 8px rgba(0, 243, 255, 0.12);
 }
 
 /* Settings Top Global Plugin Profile Center */
@@ -8658,5 +8654,182 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     .vde-subtab {
         font-size: 10px;
         padding: 5px 1px;
+    }
+}
+
+/* ==================== v1.3.0 Unified Original Lilith Cyber Panel & Chat Bubble Precision Fixes ==================== */
+
+/* 1. Unify Desire Engine tabs inside #lilith-panel-cn with active Lilith persona theme variables
+      while isolating high-density form typography from calligraphy fonts (.theme-wife / .theme-brat) */
+#lilith-panel-cn {
+    border: 1.5px solid var(--l-main, #ff0055);
+    box-shadow: var(--l-shadow, 0 0 25px rgba(255, 0, 85, 0.4));
+    background: var(--l-bg, rgba(10, 10, 14, 0.96));
+}
+#lilith-panel-cn .vde-scope,
+#lilith-panel-cn #page-desire,
+#lilith-panel-cn #page-achievements,
+#lilith-panel-cn #page-worldbook {
+    --vde-bg-base: var(--l-bg, rgba(10, 10, 14, 0.96));
+    --vde-accent: var(--l-main, #ff0055);
+    --vde-accent-soft: color-mix(in srgb, var(--l-main, #ff0055) 18%, rgba(0, 0, 0, 0.35));
+    --vde-accent-border: color-mix(in srgb, var(--l-main, #ff0055) 52%, transparent);
+    --vde-cyan: var(--l-cyan, #00f3ff);
+    --vde-gold: var(--l-gold, #ffd700);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+}
+#lilith-panel-cn #page-config,
+#lilith-panel-cn #page-gacha,
+#lilith-panel-cn #page-tools,
+#lilith-panel-cn #page-entity,
+#lilith-panel-cn #page-memory,
+#lilith-panel-cn input,
+#lilith-panel-cn select,
+#lilith-panel-cn textarea,
+#lilith-panel-cn button {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* 2. Panel Private Chat (#lilith-chat-history) strictly scoped fixes — ZERO impact on floor .lilith-chat-ui */
+#lilith-chat-history {
+    padding: 10px 10px 12px 10px;
+    gap: 10px;
+}
+#lilith-chat-history .msg.lilith {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: fit-content;
+    max-width: 94%;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    white-space: normal;
+}
+#lilith-chat-history .msg.lilith.complex-msg {
+    min-width: 0;
+    padding: 8px 10px;
+    margin-bottom: 0;
+    overflow: visible;
+}
+#lilith-chat-history .lilith-avatar-wrapper {
+    flex: 0 0 auto;
+    width: 34px;
+    min-width: 34px;
+    padding-top: 2px;
+}
+#lilith-chat-history .lilith-chat-avatar,
+#lilith-chat-history .msg.lilith.complex-msg .lilith-chat-avatar {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    max-width: 34px !important;
+    min-height: 34px !important;
+    max-height: 34px !important;
+    margin: 0 !important;
+    border-radius: 50% !important;
+    object-fit: cover !important;
+    border: 1.5px solid var(--l-main, #ff0055);
+    box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
+    flex-shrink: 0 !important;
+    display: block !important;
+}
+#lilith-chat-history .msg.lilith .lilith-chat-content {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+#lilith-chat-history .msg.lilith .l-status-bar {
+    width: auto;
+    align-self: flex-start;
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    color: var(--l-cyan, #00f3ff);
+    background: rgba(0, 243, 255, 0.1);
+    border: 1px solid rgba(0, 243, 255, 0.25);
+    border-bottom: 1px solid rgba(0, 243, 255, 0.25);
+}
+#lilith-chat-history .msg.lilith .l-inner-thought {
+    font-size: 11.5px;
+    color: rgba(226, 232, 240, 0.78) !important;
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 5px;
+    padding: 4px 7px;
+    border-bottom: none;
+    line-height: 1.45;
+}
+#lilith-chat-history .msg.lilith .l-action-text {
+    font-size: 12px;
+    color: var(--l-main, #ff0055);
+    padding: 2px 2px 0 2px;
+    line-height: 1.45;
+    font-weight: 600;
+}
+#lilith-chat-history .msg.lilith .l-speech-text {
+    font-size: 13px;
+    font-weight: 500;
+    color: #f3f4f6 !important;
+    padding: 2px 2px 0 2px;
+    line-height: 1.52;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+.theme-wife #lilith-chat-history .msg.lilith .l-speech-text { color: #fff6e0 !important; }
+.theme-imouto #lilith-chat-history .msg.lilith .l-speech-text { color: #ffe6ee !important; }
+.theme-meme #lilith-chat-history .msg.lilith .l-speech-text { color: #00ff41 !important; }
+.theme-toxic #lilith-chat-history .msg.lilith .l-speech-text { color: #ffe4ee !important; }
+
+/* 3. Compact, natural user bubble in panel chat (no double padding / no full-width stretching) */
+#lilith-chat-history .msg.user.user-msg-no-avatar {
+    display: inline-flex !important;
+    width: fit-content !important;
+    max-width: 82% !important;
+    min-width: 0 !important;
+    align-self: flex-end !important;
+    margin-left: auto !important;
+    padding: 7px 11px !important;
+    border-radius: 10px 4px 10px 10px !important;
+    border-right: 3px solid var(--l-cyan, #00f3ff) !important;
+    border-left: none !important;
+    background: linear-gradient(135deg, rgba(25, 32, 52, 0.85) 0%, rgba(40, 48, 76, 0.72) 100%) !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+}
+#lilith-chat-history .msg.user.user-msg-no-avatar .lilith-chat-content {
+    width: auto !important;
+    min-width: 0 !important;
+    text-align: left !important;
+    color: #f1f5f9 !important;
+}
+#lilith-chat-history .msg.user.user-msg-no-avatar .l-speech-text {
+    width: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    color: #f1f5f9 !important;
+    line-height: 1.5 !important;
+}
+#lilith-chat-history .msg.user.user-msg-no-avatar .l-speech-text p {
+    margin: 0 !important;
+}
+
+@media (max-width: 480px) {
+    #lilith-chat-history .lilith-avatar-wrapper {
+        width: 28px;
+        min-width: 28px;
+    }
+    #lilith-chat-history .lilith-chat-avatar,
+    #lilith-chat-history .msg.lilith.complex-msg .lilith-chat-avatar {
+        width: 28px !important;
+        height: 28px !important;
+        min-width: 28px !important;
+        max-width: 28px !important;
+        min-height: 28px !important;
+        max-height: 28px !important;
     }
 }

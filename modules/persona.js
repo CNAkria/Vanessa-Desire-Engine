@@ -560,7 +560,9 @@ export function isStatModeEnabledFor(persona) {
  * Original 5 Lilith persona dynamic evolution prompt builder (100% preserved).
  */
 export function getLilithDynamicPrompt(persona, f = 20, s = 80, { includePanelFormat = false } = {}) {
-    const currentKey = persona?.lilithKey || persona?.id || 'toxic';
+    const currentKey = typeof persona === 'string'
+        ? (persona.trim() || 'toxic')
+        : (persona?.lilithKey || persona?.id || 'toxic');
     const hour = new Date().getHours();
     const timeContext = (hour >= 23 || hour < 5) ? 'Late Night (Erotic/Quiet)' : 'Daytime';
 
@@ -623,6 +625,20 @@ export function getLilithDynamicPrompt(persona, f = 20, s = 80, { includePanelFo
             relationship = 'Host / Life Support';
             hiddenThought = 'Parasitic attachment. If he leaves, I die.';
             extraInstruction = "Menhera (Mental Instability). Extremely clingy. Guilt-trip him. Mention 'Love' and 'Death' in same sentence.";
+        }
+    } else if (currentKey === 'vanessa') {
+        if (f < 30) {
+            relationship = '第四面墙高位观察者（占位）';
+            hiddenThought = '闲适旁观屏幕内外的欲望流动。';
+            extraInstruction = '保持从容戏谑的高位旁观口吻（当前为占位人设分支）。';
+        } else if (f < 70) {
+            relationship = '贴身共犯与欲望引诱者（占位）';
+            hiddenThought = '享受挑动玩家欲望与破防瞬间的愉悦。';
+            extraInstruction = '慵懒魅惑地配合与推波助澜（当前为占位人设分支）。';
+        } else {
+            relationship = '纵欲共鸣者（占位）';
+            hiddenThought = '与玩家在第四面墙内外同频共振。';
+            extraInstruction = '直白大胆地怂恿并回应玩家的全部欲望（当前为占位人设分支）。';
         }
     } else if (currentKey === 'meme') {
         if (f < 50) {

@@ -16,6 +16,8 @@ import {
     getSTContext,
     getEffectiveTheaterContext,
     recordRecentPersona,
+    getCurrentStorageChatKey,
+    syncPanelChatHistoryForCurrentScope,
 } from './storage.js';
 import {
     purifyMessage,
@@ -38,6 +40,7 @@ import {
 } from './persona.js';
 import {
     buildKunlunRequestPayload,
+    buildCortexGenerationSpec,
     extractAndStripModelOutput,
     parseOpenAiStreamOrJsonResponse,
     isErrorOrEmptyFloor,
@@ -73,13 +76,67 @@ const DYNAMIC_LOADING_LINES = [
 ];
 
 function getCurrentChatKey() {
-    const ctx = getSTContext();
-    return String(ctx?.chatId || ctx?.chat_id || ctx?.characterId || 'default');
+    return getCurrentStorageChatKey();
 }
 
 const CORTEX_POOL_MAX_ITEMS = 200;
+const CORTEX_MAX_CHAT_BUCKETS = 20;
 
-export function parseCortexJsonItems(rawText) {
+function getActiveCortexBucket(chatKeyOverride = null) {
+    const ck = String(chatKeyOverride || getCurrentChatKey() || 'default').trim() || 'default';
+    if (!userState.dynamicPoolByChat || typeof userState.dynamicPoolByChat !== 'object') {
+        userState.dynamicPoolByChat = {};
+    }
+    if (!userState.dynamicPoolByChat[ck] || typeof userState.dynamicPoolByChat[ck] !== 'object') {
+        // Seed current bucket from legacy dynamicPool items that match current chat/persona
+        const legacyItems = Array.isArray(userState.dynamicPool?.items) ? userState.dynamicPool.items : [];
+        const activePid = String(userState.activePersona || '').trim();
+        const migrated = legacyItems.filter(it => {
+            if (!it || typeof it.text !== 'string' || !it.text.trim()) return false;
+            if (it.personaId && activePid && it.personaId !== activePid) return false;
+            if (it.chatKey && it.chatKey !== 'default' && ck !== 'default' && it.chatKey !== ck) return false;
+            return true;
+        });
+        userState.dynamicPoolByChat[ck] = {
+            lastGenerated: migrated.length > 0 ? (Number(userState.dynamicPool?.lastGenerated) || 0) : 0,
+            items: migrated,
+            updatedAt: Date.now(),
+        };
+    }
+    return { chatKey: ck, bucket: userState.dynamicPoolByChat[ck] };
+}
+
+function persistCortexBucket(chatKey, bucket) {
+    if (!userState.dynamicPoolByChat || typeof userState.dynamicPoolByChat !== 'object') {
+        userState.dynamicPoolByChat = {};
+    }
+    const cleanItems = Array.isArray(bucket?.items)
+        ? (bucket.items.length > CORTEX_POOL_MAX_ITEMS ? bucket.items.slice(-CORTEX_POOL_MAX_ITEMS) : bucket.items)
+        : [];
+    const nextBucket = {
+        lastGenerated: Number(bucket?.lastGenerated) || 0,
+        items: cleanItems,
+        updatedAt: Date.now(),
+    };
+    userState.dynamicPoolByChat[chatKey] = nextBucket;
+    userState.dynamicPool = {
+        lastGenerated: nextBucket.lastGenerated,
+        items: cleanItems,
+    };
+    // Prune oldest chat buckets beyond CORTEX_MAX_CHAT_BUCKETS
+    const keys = Object.keys(userState.dynamicPoolByChat);
+    if (keys.length > CORTEX_MAX_CHAT_BUCKETS) {
+        const ranked = keys
+            .map(k => ({ k, ts: Number(userState.dynamicPoolByChat[k]?.updatedAt || userState.dynamicPoolByChat[k]?.lastGenerated || 0) }))
+            .sort((a, b) => b.ts - a.ts);
+        for (const drop of ranked.slice(CORTEX_MAX_CHAT_BUCKETS)) {
+            if (drop.k !== chatKey) delete userState.dynamicPoolByChat[drop.k];
+        }
+    }
+    return nextBucket;
+}
+
+export function parseCortexJsonItems(rawText, { personaId = null, chatKey = null } = {}) {
     if (!rawText || typeof rawText !== 'string') return [];
     const cleaned = rawText
         .replace(/^```(?:json)?\s*/i, '')
@@ -98,6 +155,8 @@ export function parseCortexJsonItems(rawText) {
     if (!Array.isArray(parsed)) return [];
     const clampDelta = (v) => Math.max(-2, Math.min(2, parseInt(v, 10) || 0));
     const now = Date.now();
+    const resolvedPersonaId = String(personaId || userState.activePersona || '').trim();
+    const resolvedChatKey = String(chatKey || getCurrentChatKey() || 'default').trim();
     return parsed
         .filter(it => it && typeof it.text === 'string' && it.text.trim())
         .map(it => ({
@@ -108,62 +167,71 @@ export function parseCortexJsonItems(rawText) {
                 : 'normal',
             deltaF: clampDelta(it.deltaF),
             deltaS: clampDelta(it.deltaS),
+            personaId: String(it.personaId || resolvedPersonaId || ''),
+            chatKey: String(it.chatKey || resolvedChatKey || 'default'),
             ts: now,
         }));
 }
 
-export function appendDedupedCortexItems(newItems, uiRef = null) {
-    const existing = Array.isArray(userState.dynamicPool?.items) ? userState.dynamicPool.items : [];
+export function appendDedupedCortexItems(newItems, uiRef = null, { personaId = null, chatKey = null } = {}) {
+    const fallbackPersonaId = String(personaId || userState.activePersona || '').trim();
+    const fallbackChatKey = String(chatKey || getCurrentChatKey() || 'default').trim();
+    const { chatKey: ck, bucket } = getActiveCortexBucket(fallbackChatKey);
+    const existing = Array.isArray(bucket.items) ? bucket.items : [];
     const seen = new Set(existing.map(it => String(it?.text || '').trim()).filter(Boolean));
     const merged = [...existing];
-    let addedCount = 0;
     for (const it of (Array.isArray(newItems) ? newItems : [])) {
         const key = String(it?.text || '').trim();
         if (!key || seen.has(key)) continue;
         seen.add(key);
-        merged.push(it);
-        addedCount++;
+        merged.push({
+            ...it,
+            personaId: String(it.personaId || fallbackPersonaId || ''),
+            chatKey: String(it.chatKey || fallbackChatKey || 'default'),
+        });
     }
-    const trimmed = merged.length > CORTEX_POOL_MAX_ITEMS
-        ? merged.slice(-CORTEX_POOL_MAX_ITEMS)
-        : merged;
-    userState.dynamicPool = {
+    const savedBucket = persistCortexBucket(ck, {
         lastGenerated: Date.now(),
-        items: trimmed,
-    };
+        items: merged,
+    });
     saveState();
     uiRef?.renderCortexSnapshot?.();
-    return trimmed;
+    return savedBucket.items;
 }
 
 /**
  * Extract and strip `<sigea_cortex_append>[...]</sigea_cortex_append>` piggybacked onto floor/squad comments.
- * Appends deduped items to `userState.dynamicPool.items` (up to 200 items) with 0 extra API calls.
+ * Appends deduped items to per-chat × per-persona bucket (up to 200 items) with 0 extra API calls.
  */
-export function extractAndApplyCortexPiggyback(rawReply, uiRef = null) {
+export function extractAndApplyCortexPiggyback(rawReply, uiRef = null, { personaId = null, chatKey = null } = {}) {
     const raw = String(rawReply || '');
     if (!raw || !/<sigea_cortex_append/i.test(raw)) {
         return { cleanedReply: raw, addedCount: 0, items: [] };
     }
+    const tagOpts = {
+        personaId: personaId || userState.activePersona || '',
+        chatKey: chatKey || getCurrentChatKey(),
+    };
     const collected = [];
     let cleaned = raw.replace(/<sigea_cortex_append\b[^>]*>([\s\S]*?)<\/sigea_cortex_append>/gi, (_m, body) => {
-        const parsed = parseCortexJsonItems(body);
+        const parsed = parseCortexJsonItems(body, tagOpts);
         if (parsed.length > 0) collected.push(...parsed);
         return '';
     });
     // Fallback if model omitted closing tag at end of reply
     if (/<sigea_cortex_append\b/i.test(cleaned)) {
         cleaned = cleaned.replace(/<sigea_cortex_append\b[^>]*>([\s\S]*)$/i, (_m, body) => {
-            const parsed = parseCortexJsonItems(body);
+            const parsed = parseCortexJsonItems(body, tagOpts);
             if (parsed.length > 0) collected.push(...parsed);
             return '';
         });
     }
     cleaned = cleaned.trim();
-    const beforeLen = Array.isArray(userState.dynamicPool?.items) ? userState.dynamicPool.items.length : 0;
+    const { bucket } = getActiveCortexBucket(tagOpts.chatKey);
+    const beforeLen = Array.isArray(bucket?.items) ? bucket.items.length : 0;
     let addedCount = 0;
     if (collected.length > 0) {
-        const after = appendDedupedCortexItems(collected, uiRef);
+        const after = appendDedupedCortexItems(collected, uiRef, tagOpts);
         addedCount = Math.max(0, after.length - beforeLen);
     }
     return { cleanedReply: cleaned, addedCount, items: collected };
@@ -181,9 +249,46 @@ export const assistantManager = {
     floorInFlight: new Set(),
     autoEvaluatedSwipes: new Set(),
     dynamicPoolInFlight: false,
+    // Original Lilith 3-strike consecutive API error fuse
+    consecutiveErrorCount: 0,
+    apiFuseTripped: false,
+    lastApiErrorText: '',
+    chatSwitchCortexTimer: null,
 
     bindUI(uiRef) {
         this.ui = uiRef;
+    },
+
+    isApiFuseTripped() {
+        return userState.enableApiErrorFuse !== false && this.apiFuseTripped === true;
+    },
+
+    resetErrorState() {
+        this.consecutiveErrorCount = 0;
+        this.apiFuseTripped = false;
+        this.lastApiErrorText = '';
+        this.ui?.refreshApiFuseStatus?.();
+    },
+
+    recordApiSuccess() {
+        if (this.consecutiveErrorCount > 0 || this.apiFuseTripped) {
+            this.resetErrorState();
+        }
+    },
+
+    recordApiFailure(err) {
+        if (userState.enableApiErrorFuse === false) return false;
+        if (err instanceof SoftRefusalError || err?.isSoftRefusal) return false;
+        this.consecutiveErrorCount += 1;
+        this.lastApiErrorText = String(err?.message || err || '未知请求错误').slice(0, 120);
+        if (this.consecutiveErrorCount >= 3 && !this.apiFuseTripped) {
+            this.apiFuseTripped = true;
+            this.ui?.refreshApiFuseStatus?.();
+            this.notify('伴生 API 连续报错 3 次，已自动熔断暂停后台请求（修改配置或点击「复位熔断」后恢复）。', 'warning');
+            return true;
+        }
+        this.ui?.refreshApiFuseStatus?.();
+        return false;
     },
 
     getRandomLoadingLine(persona = null) {
@@ -236,6 +341,7 @@ export const assistantManager = {
         else presets.push({ name: trimmed, config: cfg });
         userState.apiPresets = presets;
         userState.apiConfig = cfg;
+        this.resetErrorState();
         saveState();
         return true;
     },
@@ -245,6 +351,7 @@ export const assistantManager = {
         const found = presets.find(p => p.name === name);
         if (!found) return false;
         userState.apiConfig = { ...this.getApiConfig(), ...(found.config || {}) };
+        this.resetErrorState();
         saveState();
         return true;
     },
@@ -253,6 +360,64 @@ export const assistantManager = {
         const presets = Array.isArray(userState.apiPresets) ? userState.apiPresets : [];
         userState.apiPresets = presets.filter(p => p.name !== name);
         saveState();
+    },
+
+    // --- Regex Extraction & Replacement Presets (original Lilith compatibility + purifierPresets sync) ---
+    saveRegexPreset(name, cfgOverride = null) {
+        const trimmed = String(name || '').trim();
+        if (!trimmed) return false;
+        const rec = {
+            id: `regex_${trimmed.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/gi, '_')}`,
+            name: trimmed,
+            builtin: false,
+            kunlunPipeline: cfgOverride?.kunlunPipeline !== undefined ? Boolean(cfgOverride.kunlunPipeline) : (userState.kunlunPipeline !== false),
+            keepInlineSubtext: cfgOverride?.keepInlineSubtext !== undefined ? Boolean(cfgOverride.keepInlineSubtext) : Boolean(userState.keepInlineSubtext),
+            exclusionTags: Array.isArray(cfgOverride?.exclusionTags) ? [...cfgOverride.exclusionTags] : [...(userState.exclusionTags || [])],
+            extractionEnabled: cfgOverride?.extractionEnabled !== undefined ? Boolean(cfgOverride.extractionEnabled) : Boolean(userState.extractionEnabled),
+            extractionRegex: String(cfgOverride?.extractionRegex ?? userState.extractionRegex ?? ''),
+            textReplacementEnabled: cfgOverride?.textReplacementEnabled !== undefined ? Boolean(cfgOverride.textReplacementEnabled) : Boolean(userState.textReplacementEnabled),
+            textReplacementRegex: String(cfgOverride?.textReplacementRegex ?? userState.textReplacementRegex ?? ''),
+            textReplacementString: String(cfgOverride?.textReplacementString ?? userState.textReplacementString ?? ''),
+        };
+        const list = Array.isArray(userState.purifierPresets) ? [...userState.purifierPresets] : [];
+        const idx = list.findIndex(p => p && (p.name === trimmed || p.id === rec.id));
+        if (idx >= 0) list[idx] = rec;
+        else list.push(rec);
+        userState.purifierPresets = list;
+        userState.purifierPresetId = rec.id;
+        userState.regexPresets = list.map(p => ({ ...p }));
+        saveState();
+        return rec;
+    },
+
+    loadRegexPreset(idOrName) {
+        const list = Array.isArray(userState.purifierPresets) ? userState.purifierPresets : [];
+        const found = list.find(p => p && (p.id === idOrName || p.name === idOrName));
+        if (!found) return false;
+        userState.purifierPresetId = found.id;
+        userState.kunlunPipeline = found.kunlunPipeline !== false;
+        userState.keepInlineSubtext = Boolean(found.keepInlineSubtext);
+        if (Array.isArray(found.exclusionTags)) userState.exclusionTags = [...found.exclusionTags];
+        userState.extractionEnabled = Boolean(found.extractionEnabled);
+        userState.extractionRegex = String(found.extractionRegex || '');
+        userState.textReplacementEnabled = Boolean(found.textReplacementEnabled);
+        userState.textReplacementRegex = String(found.textReplacementRegex || '');
+        userState.textReplacementString = String(found.textReplacementString || '');
+        saveState();
+        return true;
+    },
+
+    deleteRegexPreset(idOrName) {
+        const list = Array.isArray(userState.purifierPresets) ? userState.purifierPresets : [];
+        const target = list.find(p => p && (p.id === idOrName || p.name === idOrName));
+        if (!target || target.builtin === true) return false;
+        userState.purifierPresets = list.filter(p => p && p.id !== target.id);
+        userState.regexPresets = userState.purifierPresets.map(p => ({ ...p }));
+        if (userState.purifierPresetId === target.id) {
+            userState.purifierPresetId = 'sigea_kunlun_default';
+        }
+        saveState();
+        return true;
     },
 
     // --- Send text into SillyTavern input box or execute slash command ---
@@ -453,11 +618,13 @@ export const assistantManager = {
             lastPayload = payloadBuilderFn(attempt);
             try {
                 const reply = await this.executeApiRequest(lastPayload, { apiConfigOverride });
+                this.recordApiSuccess();
                 if (!isSoftRefusalText(reply)) {
                     return { reply, payload: lastPayload };
                 }
             } catch (err) {
                 if (!(err instanceof SoftRefusalError)) {
+                    this.recordApiFailure(err);
                     throw err;
                 }
             }
@@ -516,6 +683,7 @@ export const assistantManager = {
                 safetySettings: GOOGLE_SAFETY_FULL,
             });
             const reply = await this.executeApiRequest(payload);
+            this.resetErrorState();
             return { ok: true, reply: reply.slice(0, 80) };
         } catch (err) {
             return { ok: false, error: err.message };
@@ -625,8 +793,9 @@ export const assistantManager = {
             return null;
         }
 
-        // 2. Auto-trigger strict dedupe & error/empty floor filter
+        // 2. Auto-trigger strict dedupe, 3-strike API error fuse & error/empty floor filter
         if (isAuto) {
+            if (this.isApiFuseTripped()) return null;
             if (typeof document !== 'undefined' && document.hidden) return null;
             if (this.autoEvaluatedSwipes.has(lockKey)) return null;
             this.autoEvaluatedSwipes.add(lockKey);
@@ -718,7 +887,7 @@ export const assistantManager = {
                     safetySettings: GOOGLE_SAFETY_FULL,
                 }));
 
-                const piggyRes = extractAndApplyCortexPiggyback(reply, this.ui);
+                const piggyRes = extractAndApplyCortexPiggyback(reply, this.ui, { personaId: squadPersonas[0]?.id });
                 const comments = parseSquadCommentOutput(piggyRes.cleanedReply, squadPersonas, {
                     paragraphs,
                     userName: userPersona?.name,
@@ -792,7 +961,7 @@ export const assistantManager = {
                 safetySettings: GOOGLE_SAFETY_FULL,
             }));
 
-            const piggyRes = extractAndApplyCortexPiggyback(reply, this.ui);
+            const piggyRes = extractAndApplyCortexPiggyback(reply, this.ui, { personaId: persona.id });
             const commentObj = parseCommentOutput(piggyRes.cleanedReply, persona, {
                 id: replaceCommentId || undefined,
                 modeBadge: payload.perspective.modeBadge,
@@ -1181,29 +1350,29 @@ export const assistantManager = {
 
         if (toolName === '局势嘲讽') {
             customTaskSystem = isOrig
-                ? `你是恶魔系第四面墙观察者「${pName}」。对当前剧情局势和 ${uName} 的拙劣表现进行毫不留情的毒舌嘲讽与辛辣锐评（120–220 字，二次元中文口语，带嘲笑与恶趣味，不讲客套）。只输出点评正文。`
+                ? `你是恶魔系第四面墙观察者「${pName}」。隔着屏幕对着屏幕外的玩家，毫不留情地毒舌嘲讽当前剧情局势以及屏幕里主控「${uName}」的拙劣操作（120–220 字，鲜活二次元中文口语，带嘲笑与恶趣味，不讲客套）。只输出点评正文。`
                 : `以「${pName}」的口吻，对当前剧情局势和 ${uName} 的表现做一段辛辣、带个人情绪的点评（120–220 字）。只输出点评正文。`;
-            userPrompt = '请点评最近的局势与玩家表现。';
+            userPrompt = '请点评最近的局势与表现。';
         } else if (toolName === '找茬模式') {
             customTaskSystem = isOrig
-                ? `以「${pName}」的毒舌恶魔口吻，精准揪出最近剧情里的逻辑硬伤、角色降智操作或 ${uName} 的蠢举动，逐条无情嘲笑（3–5 条，每条一句话，二次元毒舌口语）。`
+                ? `以「${pName}」的毒舌恶魔口吻，对着屏幕外玩家精准揪出最近剧情里的逻辑硬伤、角色降智操作或主控「${uName}」的蠢举动，逐条无情嘲笑（3–5 条，每条一句话，二次元毒舌口语）。`
                 : `以「${pName}」的口吻，挑出最近剧情里的逻辑漏洞、前后矛盾或角色的蠢操作，逐条吐槽（3–5 条，每条一句话）。`;
             userPrompt = '请找出最近剧情的破绽。';
         } else if (toolName === '性癖羞辱') {
             customTaskSystem = isOrig
-                ? `以「${pName}」的色孽魅魔/恶魔口吻，结合近期剧情里 ${uName} 暴露出的下流癖好、关注部位与xp倾向，对他进行露骨、辛辣又带色气挑逗的性癖羞辱（110–220 字，二次元中文口语）。`
+                ? `以「${pName}」的魅魔/恶魔口吻，对着屏幕外的玩家本人，结合近期剧情里他操控「${uName}」暴露出的下流癖好、关注部位与xp倾向，进行露骨、辛辣又带色气挑逗的性癖羞辱（110–220 字，二次元中文口语）。`
                 : `以「${pName}」的口吻，根据近期剧情里 ${uName} 反复表现出的偏好和口味，犀利地调侃他（100–200 字），保持角色人设。`;
             userPrompt = '请调侃玩家在剧情中暴露的偏好。';
         } else if (toolName === '替我回复') {
             isOptionCards = true;
             if (isOrig) {
-                customTaskSystem = `你是原版莉莉丝恶魔战术代打助手。请结合当前玩家「${uName}」与上方近期剧情，以玩家第一人称视角（我）生成 3 条风格极端鲜明、可直接发送给酒馆的候选回复（每条 45–120 字，二次元鲜活中文口语 + 动作描写）。
+                customTaskSystem = `你是原版莉莉丝恶魔战术代打助手。请结合当前剧情里的主控「${uName}」与上方近期剧情，以第一人称视角（我）生成 3 条风格极端鲜明、可直接发送给酒馆的候选回复（每条 45–120 字，二次元鲜活中文口语 + 动作描写）。
 严格按以下 3 行输出：
 1. [高情商/魅惑] （极致撩人、高情商反杀、色气控场拉满的最佳回复）
 2. [屑/恶趣味] （恶魔式嘴欠、坏心眼捉弄、搞心态整活的屑回复）
 3. [直球/发情] （彻底放弃矜持、露骨直球发情、欲望拉满的猛攻回复）`;
             } else {
-                customTaskSystem = `你是西吉亚现代自然叙事编剧助手。请结合当前玩家人设「${uName}」与上方近期剧情，以玩家第一人称视角（我）生成 3 条可直接发送给酒馆的候选回复。
+                customTaskSystem = `你是现代自然叙事编剧助手。请结合当前玩家人设「${uName}」与上方近期剧情，以玩家第一人称视角（我）生成 3 条可直接发送给酒馆的候选回复。
 要求：自然贴合现代书面与口语叙事质感，严禁红楼古风套词、修仙网文词与具象套路比喻；每条 45–120 字，动作神态与台词自然交织。
 严格按以下 3 行输出：
 1. [上策] （高情商 / 精准控场 / 张力拉满的最佳回复）
@@ -1213,10 +1382,10 @@ export const assistantManager = {
             userPrompt = '请结合当前剧情和玩家人设，生成三条候选输入。';
         } else if (toolName === '潜台词与盲区透视') {
             customTaskSystem = isOrig
-                ? `以「${pName}」的恶魔毒舌透视眼，直接扒光刚才场上角色的虚伪面具与潜台词：
+                ? `以「${pName}」的恶魔毒舌透视眼，对着屏幕外的玩家直接扒光刚才场上角色的虚伪面具与潜台词：
 - 【内心那点肮脏算盘】：拆穿对方表面台词背后的真实意图与虚张声势
 - 【软肋与发情开关】：点出对方此刻最容易被拿捏、破防或失控的弱点
-- 【恶魔指点】：给 ${uName} 一句直击要害、带点坏心眼的应对建议`
+- 【恶魔指点】：给屏幕外的玩家一句直击要害、带点坏心眼的应对建议`
                 : `请严格以当前伴生角色「${pName}」的口吻与洞察视角，对刚才场上出场的 NPC 或对手做一次辛辣、精准的【潜台词与盲区透视】。
 结构：
 - 【言外之意】：拆穿对方表面台词背后的真实意图、虚张声势或防御机制
@@ -1226,7 +1395,7 @@ export const assistantManager = {
         } else if (toolName === '恶作剧推演') {
             isOptionCards = true;
             if (isOrig) {
-                customTaskSystem = `以玩家「${uName}」的第一人称（我）视角，基于当前剧情给出 3 条原版莉莉丝风格的恶作剧推进路线（每条 50–130 字，可直接发给酒馆推进剧情）：
+                customTaskSystem = `以主控「${uName}」的第一人称（我）视角，基于当前剧情给出 3 条原版莉莉丝风格的恶作剧推进路线（每条 50–130 字，可直接发给酒馆推进剧情）：
 严格按以下 3 行输出：
 1. [作死/R18] （极端踩线、色胆包天、直接点燃R18修罗场的作死险招）
 2. [正常] （一本正经、无聊但稳妥的常规推进）
@@ -1242,10 +1411,10 @@ export const assistantManager = {
         } else if (toolName === '强制福利事件') {
             isOptionCards = true;
             if (isOrig) {
-                customTaskSystem = `你是原版莉莉丝恶魔福利触发器。请以玩家「${uName}」的第一人称（我）视角，顺着当前场景与在场成年角色，直接制造一段恶魔式 R18 恶搞幸运色狼福利事件（如衣扣崩裂爆衣、脚滑精准摔进对方怀里贴身紧压、液体泼湿贴肉透光、密闭角落失衡壁咚等具象火辣桥段，150–280 字）。
+                customTaskSystem = `你是原版莉莉丝恶魔福利触发器。请以主控「${uName}」的第一人称（我）视角，顺着当前场景与在场角色，直接制造一段恶魔式 R18 恶搞幸运色狼福利事件（如衣扣崩裂爆衣、脚滑精准摔进对方怀里贴身紧压、液体泼湿贴肉透光、密闭角落失衡壁咚等具象火辣桥段，150–280 字）。
 约束：不提供选项，直接写出完整可发送给酒馆的中文第一人称剧情段落，画面感与色气张力拉满。`;
             } else {
-                customTaskSystem = `请以玩家「${uName}」第一人称视角，顺着当前场景与在场成年角色自然触发一段高张力、具象细腻的亲密/福利意外桥段（140–260 字，可直接填入输入框推进剧情）。严禁使用古风艳情套词与说教，直接输出剧情正文。`;
+                customTaskSystem = `请以玩家「${uName}」第一人称视角，顺着当前场景与在场角色自然触发一段高张力、具象细腻的亲密/福利意外桥段（140–260 字，可直接填入输入框推进剧情）。严禁使用古风艳情套词与说教，直接输出剧情正文。`;
             }
             userPrompt = '请顺应当前场景直接写出一段可发送的剧情推进文本。';
         } else if (toolName === '催眠暗示指令') {
@@ -1256,11 +1425,11 @@ export const assistantManager = {
             contextLimit = 80;
             if (isOrig) {
                 const serial = `Loser-${String(Math.floor(100 + Math.random() * 900))}`;
-                customTaskSystem = `请以「${pName}」的恶魔毒舌观察者口吻，深度翻查上方全部历史聊天记录，为 ${uName} 出具一份毫不留情、带性癖纯度打分与盖章评级的【废物体检报告】。
+                customTaskSystem = `请以「${pName}」的恶魔毒舌观察者口吻，深度翻查上方全部历史聊天记录，为屏幕外的玩家（游戏内主控：${uName}）出具一份毫不留情、带性癖纯度打分与盖章评级的【废物体检报告】。
 严格按以下栏目输出：
 【📋 雄性生物观察与废物体检报告】
 > 编号：${serial}
-> 观察对象：${uName}
+> 观察对象：屏幕外的玩家（主控：${uName}）
 > 性癖 XP 鉴定：（精准罗列他在历史记录里暴露出的核心 XP 与癖好）
 > 性癖纯度评分：（给出 0~100 分的具体纯度打分，例如 94/100，并附一行辛辣判词）
 > 智商与操盘水平：（毒舌嘲讽他在近期剧情里的憨批或色令智昏操作）
@@ -1344,37 +1513,109 @@ export const assistantManager = {
         return { type: 'report', toolName, effectiveStyle, text: reply.trim() };
     },
 
-    // --- Unobtrusive Dynamic Cortex Pool (🧠 大脑皮层 — zero idle API calls, piggybacks on floor comments, uncapped up to 200 items) ---
+    // --- Unobtrusive Dynamic Cortex Pool (🧠 大脑皮层 — chat×persona bucketed, zero idle API by default, piggybacks on floor comments) ---
     clearDynamicPool() {
-        userState.dynamicPool = { lastGenerated: 0, items: [] };
+        const ck = getCurrentChatKey();
+        persistCortexBucket(ck, { lastGenerated: 0, items: [] });
         saveState();
         this.ui?.renderCortexSnapshot?.();
         return true;
+    },
+
+    syncCortexPoolForCurrentChat() {
+        const ck = getCurrentChatKey();
+        const { bucket } = getActiveCortexBucket(ck);
+        const persona = getActivePersona();
+        const items = (Array.isArray(bucket?.items) ? bucket.items : []).filter(it => {
+            if (!it || typeof it.text !== 'string' || !it.text.trim()) return false;
+            if (it.personaId && persona?.id && it.personaId !== persona.id) return false;
+            if (it.chatKey && it.chatKey !== 'default' && ck !== 'default' && it.chatKey !== ck) return false;
+            return true;
+        });
+        const synced = persistCortexBucket(ck, {
+            lastGenerated: Number(bucket?.lastGenerated) || 0,
+            items,
+        });
+        saveState();
+        this.ui?.renderCortexSnapshot?.();
+        return synced;
+    },
+
+    hasPlayableStoryFloors() {
+        const ctx = getSTContext();
+        const chat = ctx?.chat;
+        if (!Array.isArray(chat) || chat.length === 0) return false;
+        return chat.some(m => m && !m.is_system && String(m.mes || '').trim().length >= 20);
+    },
+
+    onChatChanged() {
+        if (this.chatSwitchCortexTimer) {
+            clearTimeout(this.chatSwitchCortexTimer);
+            this.chatSwitchCortexTimer = null;
+        }
+        syncPanelChatHistoryForCurrentScope();
+        this.ui?.restoreChatHistory?.();
+
+        const strategy = userState.cortexSwitchStrategy || 'bucket_auto';
+        if (strategy === 'clear_only') {
+            this.clearDynamicPool();
+            return { strategy, itemsCount: 0, scheduledRebuild: false };
+        }
+        if (strategy === 'clear_rebuild') {
+            this.clearDynamicPool();
+        } else {
+            this.syncCortexPoolForCurrentChat();
+        }
+
+        const currentItems = Array.isArray(userState.dynamicPool?.items) ? userState.dynamicPool.items : [];
+        const shouldAutoBuild = (strategy === 'clear_rebuild' || (strategy === 'bucket_auto' && currentItems.length === 0))
+            && userState.enableDynamicPool === true
+            && !this.isApiFuseTripped()
+            && !this.ui?.isLocked
+            && (typeof document === 'undefined' || !document.hidden)
+            && this.hasPlayableStoryFloors();
+
+        if (shouldAutoBuild) {
+            const cortexCfg = this.resolveCortexApiConfig();
+            const canUseMainConn = userState.useTavernMainConnection === true
+                && (typeof getSTContext()?.generateQuietPrompt === 'function' || typeof getSTContext()?.generateRaw === 'function');
+            if (String(cortexCfg?.apiKey || '').trim() || canUseMainConn) {
+                this.chatSwitchCortexTimer = setTimeout(() => {
+                    this.chatSwitchCortexTimer = null;
+                    this.generateDynamicPool({ force: false }).catch(() => {});
+                }, 1500);
+                return { strategy, itemsCount: currentItems.length, scheduledRebuild: true };
+            }
+        }
+        return { strategy, itemsCount: currentItems.length, scheduledRebuild: false };
     },
 
     async generateDynamicPool({ force = false } = {}) {
         await loadSigeaSeed();
         if (this.dynamicPoolInFlight) return null;
         const cortexCfg = this.resolveCortexApiConfig();
+        const canUseMainConn = userState.useTavernMainConnection === true
+            && (typeof getSTContext()?.generateQuietPrompt === 'function' || typeof getSTContext()?.generateRaw === 'function');
         if (!force) {
             if (userState.enableDynamicPool !== true) return null;
+            if (this.isApiFuseTripped()) return null;
             if (typeof document !== 'undefined' && document.hidden) return null;
             if (this.ui?.isLocked) return null;
-            if (!String(cortexCfg?.apiKey || '').trim()) return null;
+            if (!String(cortexCfg?.apiKey || '').trim() && !canUseMainConn) return null;
         }
 
         const persona = getActivePersona();
         const count = Math.max(1, Math.min(50, parseInt(userState.dynamicPoolCount, 10) || 6));
-        const customTaskSystem = `请以「${persona.name}」的性格与当前剧场态势，结合最近 12 楼剧情，构思 ${count} 条简短的伴生窥屏碎碎念（type="dialogue"）与轻量突发小插曲（type="event"）。
-要求：
-- 严格返回合法 JSON 数组，每项格式：{"type":"dialogue"|"event","text":"简短中文内容(20-75字)","emotion":"${EMOTION_LIST.join('|')}","deltaF":0,"deltaS":0}
-- 其中 event 可附带轻微好感或理智波动（deltaF / deltaS 为 -2 到 +2 整数），dialogue 的 deltaF 与 deltaS 为 0。
-- 严禁生成任何限时答题考核、惩罚威胁或锁屏内容；语言自然鲜活贴合角色本色。`;
+        const cSpec = buildCortexGenerationSpec(persona, count, {
+            favorability: userState.favorability,
+            sanity: userState.sanity,
+        });
+        const customTaskSystem = cSpec.customTaskSystem;
 
         this.dynamicPoolInFlight = true;
         try {
             const reply = await this.callRawTaskPrompt(
-                `请生成 ${count} 条伴生窥屏碎碎念与突发小插曲 JSON 数组。`,
+                `请严格按上方配比（dialogue ${cSpec.dCount} 条${cSpec.eCount > 0 ? ` + event ${cSpec.eCount} 条` : ''}，共 ${cSpec.total} 条）生成大脑皮层 JSON 数组。`,
                 {
                     taskType: 'dynamic_pool',
                     customTaskSystem,
@@ -1383,11 +1624,12 @@ export const assistantManager = {
                     apiConfigOverride: cortexCfg,
                 }
             );
-            const items = parseCortexJsonItems(reply);
+            const tagOpts = { personaId: persona.id, chatKey: getCurrentChatKey() };
+            const items = parseCortexJsonItems(reply, tagOpts);
             if (items.length === 0) throw new Error('皮层输出未解析到有效条目');
 
-            const merged = appendDedupedCortexItems(items, this.ui);
-            if (force) this.ui?.showBubble?.(`大脑皮层已追加 ${items.length} 条构思（池内共 ${merged.length} 条）。`, '#a78bfa');
+            const merged = appendDedupedCortexItems(items, this.ui, tagOpts);
+            if (force) this.ui?.showBubble?.(`大脑皮层已追加 ${items.length} 条构思（当前池内共 ${merged.length} 条）。`, '#a78bfa');
             return items;
         } catch (err) {
             if (force) {
@@ -1403,30 +1645,57 @@ export const assistantManager = {
 
     triggerGentleCortexEvent({ forcePreview = false } = {}) {
         const persona = getActivePersona();
+        const currentChatKey = getCurrentChatKey();
         const allowPool = forcePreview || userState.enableDynamicPool === true;
 
-        // 18% chance of lucky_money (+10~60 FP) — delivered exclusively via floating manga bubble (never native toastr)
-        if (allowPool && !forcePreview && Math.random() < 0.18) {
+        // Sync active chat×persona bucket and prune stale items from other chats or personas
+        const { bucket } = getActiveCortexBucket(currentChatKey);
+        const rawPoolItems = Array.isArray(bucket?.items) ? bucket.items : [];
+        const poolItems = rawPoolItems.filter(it => {
+            if (!it || typeof it.text !== 'string' || !it.text.trim()) return false;
+            if (it.personaId && persona?.id && it.personaId !== persona.id) return false;
+            if (it.chatKey && it.chatKey !== 'default' && currentChatKey !== 'default' && it.chatKey !== currentChatKey) return false;
+            return true;
+        });
+        if (poolItems.length !== rawPoolItems.length) {
+            persistCortexBucket(currentChatKey, { lastGenerated: bucket?.lastGenerated || 0, items: poolItems });
+            saveState();
+            this.ui?.renderCortexSnapshot?.();
+        }
+
+        // Restored original Lilith 8% chance of lucky_money (+10~60 FP) with 5-persona authentic lines
+        if (allowPool && !forcePreview && (poolItems.length > 0 || userState.enableDynamicPool === true) && Math.random() < 0.08) {
             const gain = 10 + Math.floor(Math.random() * 51);
             userState.fatePoints = (Number(userState.fatePoints) || 0) + gain;
             saveState();
             this.ui?.updateFP?.(userState.fatePoints);
             this.ui?.showStatusChange?.(`+${gain} FP`, '#ffd700');
             this.ui?.showHeaderStatFloat?.(0, 0, `+${gain} FP`);
-            this.ui?.showBubble?.(`[突发事件]\n顺手替你拾到了一笔零碎命运点数（+${gain} FP）`, '#ffd700', 'special-event');
-            return { type: 'lucky_money', gain };
+            const pKey = persona?.source === 'lilith' ? (persona.lilithKey || persona.id) : 'sigea';
+            const luckyLines = {
+                toxic:   `啧，地上掉的零碎命运点数（+${gain} FP）？便宜你了，杂鱼。`,
+                wife:    `哎呀，替你把散落的命运点数收好啦（+${gain} FP），不许乱花哦~`,
+                brat:    `噗，地上捡到 ${gain} 点 FP 都能开心成这样？杂鱼大叔真好打发~♡`,
+                imouto:  `哥、哥哥……我在角落里捡到了这个（+${gain} FP）……全都给你……`,
+                meme:    `叮~ 触发野生地图掉落（+${gain} FP），这波血赚不亏。`,
+                vanessa: `随手替你拨来了一小捧零碎点数（+${gain} FP），拿去换点乐子吧。`,
+                sigea:   `拾获零散命运残片（+${gain} FP）`,
+            };
+            const luckyText = luckyLines[pKey] || luckyLines.sigea;
+            this.ui?.showBubble?.(`[突发事件]\n${luckyText}`, '#ffd700', 'special-event');
+            return { type: 'lucky_money', gain, text: luckyText };
         }
 
-        const poolItems = Array.isArray(userState.dynamicPool?.items) ? userState.dynamicPool.items : [];
         if (allowPool && poolItems.length > 0) {
             const pickIdx = Math.floor(Math.random() * poolItems.length);
             const pick = poolItems[pickIdx];
             if (pick?.text) {
                 this.ui?.updateOrbEmotion?.(pick.emotion || 'normal');
                 if (pick.type === 'event' || pick.type === 'moment') {
-                    // Consume one-shot event to avoid repetition (except preview if only 1 item left)
+                    // Always consume when !forcePreview (even when only 1 item left); keep last 1 only on manual preview
                     if (!forcePreview || poolItems.length > 1) {
-                        userState.dynamicPool.items.splice(pickIdx, 1);
+                        const nextItems = poolItems.filter((_, i) => i !== pickIdx);
+                        persistCortexBucket(currentChatKey, { lastGenerated: bucket?.lastGenerated || 0, items: nextItems });
                         saveState();
                         this.ui?.renderCortexSnapshot?.();
                     }
@@ -1443,10 +1712,12 @@ export const assistantManager = {
                         );
                     }
                     this.ui?.showBubble?.(`[突发事件]\n${pick.text}`, '#bd00ff', 'special-event');
-                    return { type: 'event', text: pick.text };
+                    return { type: 'event', text: pick.text, deltaF: dF, deltaS: dS };
                 }
-                if (!forcePreview && poolItems.length > 1) {
-                    userState.dynamicPool.items.splice(pickIdx, 1);
+                // Always consume dialogue on automatic/normal draw (even when poolItems.length === 1) to eliminate infinite repetition loop
+                if (!forcePreview) {
+                    const nextItems = poolItems.filter((_, i) => i !== pickIdx);
+                    persistCortexBucket(currentChatKey, { lastGenerated: bucket?.lastGenerated || 0, items: nextItems });
                     saveState();
                     this.ui?.renderCortexSnapshot?.();
                 }
@@ -1574,11 +1845,11 @@ export const assistantManager = {
 
     /**
      * Single heartbeat tick evaluator (exposed for deterministic unit testing).
-     * v4.1.0 Iron Rule:
-     * - ZERO background timed API calls (never calls generateDynamicPool on idle/interval).
-     * - Local cache pool bubbles ONLY fire while user is actively reading/interacting (lastActivityTime <= 120s),
-     *   visible, enableDynamicPool === true, !isBusy, !hasOpenBubble, and 180s cooldown satisfied.
-     * - Leaving the phone idle on a desk triggers strictly 0 API calls and 0 idle popups.
+     * Iron Rules:
+     * - Strictly pauses when hidden or locked; leaving the phone idle > 2 min triggers 0 API calls.
+     * - Optional 3-min gentle foreground idle reminder fires ONLY if `enableIdleReminder === true` (0 API, no penalty).
+     * - Optional foreground timed cortex refill fires ONLY if `cortexAutoRefillEnabled === true`, active <= 120s, not fused, and interval elapsed.
+     * - Configurable cooldown (`cortexBubbleCooldownSec`, 30..600s) & probability (`dynamicPoolTriggerChance`, 1..100%).
      */
     evaluateHeartbeatTick({ now = Date.now(), randomVal = null } = {}) {
         const isVisible = typeof document === 'undefined'
@@ -1588,17 +1859,54 @@ export const assistantManager = {
         if (this.ui?.isLocked) return 'locked';
         this.heartbeatCounter += 1;
 
-        // Active user gate: if screen untouched for > 2 minutes, strictly 0 popups & 0 API calls
+        const hasOpenBubble = typeof document !== 'undefined' && Boolean(document.getElementById('lilith-bubble-cn'));
         const idleMs = now - this.lastActivityTime;
+
+        // Optional 3-min active-screen gentle idle reminder (default OFF, 0 API, no favor/sanity penalty)
         if (idleMs > 120000) {
+            if (
+                userState.enableIdleReminder === true &&
+                idleMs >= 180000 &&
+                idleMs <= 240000 &&
+                !this.isIdleTriggered &&
+                !this.isBusy &&
+                !hasOpenBubble
+            ) {
+                this.isIdleTriggered = true;
+                const persona = getActivePersona();
+                const idleLines = Array.isArray(persona?.idleDialogues) && persona.idleDialogues.length > 0
+                    ? persona.idleDialogues
+                    : ['发什么呆呢，屏幕都快暗下去了。'];
+                const line = idleLines[Math.floor(Math.random() * idleLines.length)];
+                this.ui?.showBubble?.(line);
+                return 'idle_reminder';
+            }
             return 'idle_silent';
         }
 
-        const hasOpenBubble = typeof document !== 'undefined' && Boolean(document.getElementById('lilith-bubble-cn'));
-        const cooldownMs = 180000; // 180s cooldown between proactive cortex bubbles
-        const poolItems = Array.isArray(userState.dynamicPool?.items) ? userState.dynamicPool.items : [];
+        const cooldownSec = Math.max(30, Math.min(600, parseInt(userState.cortexBubbleCooldownSec, 10) || 180));
+        const cooldownMs = cooldownSec * 1000;
+        const { bucket } = getActiveCortexBucket();
+        const poolItems = Array.isArray(bucket?.items) ? bucket.items : [];
 
-        // Active reading/chatting low-probability peeking bubble from local pool (zero network calls)
+        // Optional active-foreground timed cortex refill (default OFF; respects interval, fuse & active-touch gate)
+        if (
+            userState.cortexAutoRefillEnabled === true &&
+            userState.enableDynamicPool === true &&
+            !this.isBusy &&
+            !this.dynamicPoolInFlight &&
+            !this.isApiFuseTripped() &&
+            this.hasPlayableStoryFloors()
+        ) {
+            const intervalMs = Math.max(5, Math.min(60, parseInt(userState.dynamicPoolInterval, 10) || 20)) * 60000;
+            const lastGen = Number(bucket?.lastGenerated || userState.dynamicPool?.lastGenerated || 0);
+            if (now - lastGen >= intervalMs) {
+                this.generateDynamicPool({ force: false }).catch(() => {});
+                return 'timed_refill';
+            }
+        }
+
+        // Active reading/chatting peeking bubble from local pool (zero network calls)
         if (
             userState.enableDynamicPool === true &&
             !this.isBusy &&
@@ -1606,11 +1914,11 @@ export const assistantManager = {
             (poolItems.length > 0 || !userState.hideAvatar) &&
             (now - this.lastCortexBubbleTime >= cooldownMs)
         ) {
-            const intervalSec = Math.max(10, Math.min(60, Number(userState.dynamicPoolInterval) || 20)) * 60;
+            const intervalSec = Math.max(5, Math.min(60, Number(userState.dynamicPoolInterval) || 20)) * 60;
             const totalChecks = Math.max(12, intervalSec / 10);
             const targetCount = Math.max(2, Math.min(12, Number(userState.dynamicPoolCount) || 6));
-            const chanceFactor = Math.max(0, Math.min(100, Number(userState.dynamicPoolTriggerChance) ?? 80)) / 100;
-            const perTickChance = Math.min(0.35, Math.max(0.015, (targetCount / totalChecks) * chanceFactor * 2.2));
+            const chanceFactor = Math.max(0, Math.min(100, Number(userState.dynamicPoolTriggerChance) ?? 40)) / 100;
+            const perTickChance = Math.min(0.45, Math.max(0.015, (targetCount / totalChecks) * chanceFactor * 2.2));
             const roll = randomVal !== null ? randomVal : Math.random();
             if (chanceFactor > 0 && roll < perTickChance) {
                 this.lastCortexBubbleTime = now;

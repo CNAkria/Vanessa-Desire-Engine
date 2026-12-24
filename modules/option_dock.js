@@ -3,6 +3,7 @@
 // + Left-to-Right Top Sweep + 4-Beat Wobble + Red/Cyan Chroma + Preview Mode + 1:1 Original 行动选项生成设置 + Integrated Colorize+Choices
 
 import {
+    EXTENSION_VERSION,
     FALLBACK_AVATAR,
     DASHBOARD_STYLES,
     COLORIZER_MODE_META,
@@ -578,7 +579,7 @@ export const OptionDock = {
             <div class="sw-vc-main-col">
                 <div class="sw-vc-title-row">
                     <span class="dash-header-text sw-vc-title">梵妮莎的欲望引擎</span>
-                    <span class="sw-vc-sub-tag${isBusy ? '' : ' is-idle'}">${isBusy ? '思考中…' : 'v1.2.2'}</span>
+                    <span class="sw-vc-sub-tag${isBusy ? '' : ' is-idle'}">${isBusy ? '思考中…' : `v${EXTENSION_VERSION}`}</span>
                 </div>
                 <div class="sw-vc-tab-bar">${tabPillsHtml}</div>
             </div>
@@ -1072,8 +1073,8 @@ export const OptionDock = {
         const activePackId = findMatchedPresetPackId(slots);
         const activePrefixCount = getMatchedPrefixCount(slots);
         const styleLabels = {
-            style_1: '样式1·左色带(默认)',
-            style_2: '样式2·白字彩边',
+            style_1: '样式1·左色带',
+            style_2: '样式2·白字彩边(默认)',
             style_3: '样式3·染色短签',
             style_4: '样式4·双线紧凑',
         };
