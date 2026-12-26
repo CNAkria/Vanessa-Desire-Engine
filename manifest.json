@@ -4,8 +4,8 @@
   "js": "index.js",
   "css": "style.css",
   "author": "CNAkria",
-  "version": "1.4.0",
-  "description": "梵妮莎的欲望引擎 v1.4.0：内置 15,677 条全净化分组词库与 0-API 毫秒级极速自扫引擎（彻底告别手机端 70MB 原生世界书卡顿）、4C 分层抽签（互斥池 1 条 + 灵感玩法池 3 选 1–2）、精准对接昆仑缝合锚点、单一 AI 主动推进开关、本轮命中明细可观测与莉莉丝原版赛博体系",
+  "version": "1.4.1",
+  "description": "梵妮莎的欲望引擎 v1.4.1：内置 15,677 条全净化分组词库与 0-API 毫秒级极速自扫引擎、4C 分层抽签与精准对接昆仑缝合锚点，并同步升级内置人物库至 356/423 名二次元锁头原型头像与历史楼层单字 SVG 气泡自动升级",
   "auto_update": true,
   "homePage": "https://github.com/CNAkria/Vanessa-Desire-Engine"
 }

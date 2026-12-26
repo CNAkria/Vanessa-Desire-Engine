@@ -117,7 +117,7 @@ console.log('=== Vanessa Desire Engine v1.4.0 (Local Fast Engine & Kunlun Stitch
 
 // Gate 01: Built-in 15,677-entry worldbook & fast index purity
 await runGate(1, '内置 15,677 条词库全量分组净化（0 条池外裸奔）、UID 9400 默认关闭与去重极速索引校验', () => {
-    assert.equal(configMod.EXTENSION_VERSION, '1.4.0');
+    assert.equal(configMod.EXTENSION_VERSION, '1.4.1');
     assert.equal(registryMod.V9_DEFAULT_ENABLED_UIDS.length, 55, 'V9_DEFAULT_ENABLED_UIDS must contain strictly 55 clean baseline UIDs');
     assert.equal(registryMod.V9_DEFAULT_ENABLED_UIDS.includes(9400), false, 'UID 9400 brake lock must be excluded from default V9 baseline');
 
