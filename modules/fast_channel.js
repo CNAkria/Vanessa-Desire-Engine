@@ -40,6 +40,7 @@ import { purifyMessage } from './purifier.js';
 import { detectLegacyPresetRendererActive } from './legacy_guard.js';
 import { VDE_EXTRA_OPTION_PACKS } from './desire_data/v10_4_registry.js';
 import { DesireEngine } from './desire_engine.js';
+import { setTopStatusSlot, clearTopStatusSlot } from './top_status_bus.js';
 
 // ==================== Shared Option Tendency Library & Preset Packs (inherited 1:1 from sgb1_renderer v7.1.1) ====================
 
@@ -770,15 +771,53 @@ function collectPriorChatDynamicRoles(chat, upToIdx, ctxUserName, maxRoles = 48)
 
 export const FastChannel = {
     inFlightKeys: new Set(),
+    inFlightMeta: new Map(),
     completedFloorKeys: new Set(),
     lastErrorByFloor: new Map(), // "chatKey:mesId:swipeId" -> string
     statusListeners: new Set(),
     onFloorUpdated: null,
     onDockStatusChange: null,
 
+    syncTopStatusPopup() {
+        if (userState.enableTopStatusPopup === false || this.inFlightKeys.size === 0) {
+            clearTopStatusSlot('fast_channel');
+            return;
+        }
+        const entries = Array.from(this.inFlightMeta.values());
+        const latest = entries[entries.length - 1] || { mesId: '', wantChoices: true, wantColorize: true };
+        let fullText = '正在生成选项和着色';
+        let mediumText = '生成选项和着色';
+        let compactText = '生成选项和着色';
+        if (latest.wantChoices && !latest.wantColorize) {
+            fullText = '正在生成行动选项';
+            mediumText = '生成行动选项';
+            compactText = '生成行动选项';
+        } else if (!latest.wantChoices && latest.wantColorize) {
+            fullText = '正在生成正文着色';
+            mediumText = '生成正文着色';
+            compactText = '生成正文着色';
+        } else if (!latest.wantChoices && !latest.wantColorize) {
+            fullText = '正在同步状态数据';
+            mediumText = '同步状态数据';
+            compactText = '同步状态数据';
+        }
+        setTopStatusSlot('fast_channel', {
+            order: 2,
+            theme: 'lilith',
+            fullText,
+            mediumText,
+            compactText,
+            badge: latest.mesId !== '' && latest.mesId !== undefined ? `#${latest.mesId}` : '',
+        });
+    },
+
     clearCompletedFloors() {
         this.completedFloorKeys.clear();
         this.lastErrorByFloor.clear();
+        if (this.inFlightKeys.size === 0) {
+            this.inFlightMeta.clear();
+            clearTopStatusSlot('fast_channel');
+        }
     },
 
     getLastFloorError(mesId, swipeId = null) {
@@ -887,7 +926,9 @@ export const FastChannel = {
         const lockKey = `${floorScopeKey}:${mode}`;
         if (this.inFlightKeys.has(lockKey) || (!force && this.isFloorInFlight(idx, swipeId))) return null;
         this.inFlightKeys.add(lockKey);
+        this.inFlightMeta.set(lockKey, { mesId: idx, wantChoices, wantColorize });
         this.lastErrorByFloor.delete(floorScopeKey);
+        this.syncTopStatusPopup();
 
         const statusLabel = wantColorize && wantChoices
             ? '⚡ 正在解析台词着色与行动选项…'
@@ -1124,6 +1165,8 @@ export const FastChannel = {
             return null;
         } finally {
             this.inFlightKeys.delete(lockKey);
+            this.inFlightMeta.delete(lockKey);
+            this.syncTopStatusPopup();
             this.notifyStatus({ busy: false, mesId: idx, swipeId, mode, label: '', ...(lastErrText ? { error: lastErrText } : {}) });
         }
     },

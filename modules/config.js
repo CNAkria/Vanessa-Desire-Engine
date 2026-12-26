@@ -694,6 +694,7 @@ export const DEFAULT_GLOBAL_STATE = {
     customPersonas: [],
     // v4.0.0 ~ v4.3.2 In-Scene Channel A Fast Channel + Unified Void Core Dock
     showVoidCoreDock: true,            // Independent master switch for bottom Void Core dock bar (OFF hides bar only; keeps prose colorizer & comments active)
+    enableTopStatusPopup: true,        // Shared adaptive top 1/2/3-block status popup bar (slots: fast_channel + cortex_comment)
     enableProseColorizer: true,
     enableActionChoices: true,
     enableThoughtFold: false,          // Default OFF in v1.4.0 (zero stealth @D2 injection on user presets)
