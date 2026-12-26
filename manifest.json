@@ -4,8 +4,8 @@
   "js": "index.js",
   "css": "style.css",
   "author": "CNAkria",
-  "version": "1.4.1",
-  "description": "梵妮莎的欲望引擎 v1.4.1：内置 15,677 条全净化分组词库与 0-API 毫秒级极速自扫引擎、4C 分层抽签与精准对接昆仑缝合锚点，并同步升级内置人物库至 356/423 名二次元锁头原型头像与历史楼层单字 SVG 气泡自动升级",
+  "version": "1.4.2",
+  "description": "梵妮莎的欲望引擎 v1.4.2：精准修复昆仑缝合锚点与聊天区 @D2 插入位、默认红锁非纯男女重口词池并清零 UID 9400 干扰、掐断无授权切卡皮层请求与 .jsonl 稀疏快照瘦身 80%+、底栏着色调色盘默认折叠与伴生对话页几何防崩坏",
   "auto_update": true,
   "homePage": "https://github.com/CNAkria/Vanessa-Desire-Engine"
 }

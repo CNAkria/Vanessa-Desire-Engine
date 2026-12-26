@@ -9,6 +9,13 @@ export const FAST_INDEX_VERSION = '1.4.0';
 const FAST_INDEX_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vde_fast_index.json.gz';
 const FULL_BOOK_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 
+// Defense-in-depth default-OFF gate/lock UIDs (brake lock 9400 + non-BG/red-lock master & sub gates)
+const NON_BG_DEFAULT_OFF_UIDS = new Set([
+    9400, 4074, 4489, 4507,
+    4908, 4909, 4916, 4917,
+    4941, 4942, 4943, 4944, 4945, 4946, 4947, 4948, 4951, 4960,
+]);
+
 // Friendly Chinese display labels for major Inclusion Groups (shown in 本轮命中明细)
 export const GROUP_DISPLAY_LABELS = Object.freeze({
     outfit_single_lock: '服装穿搭（互斥）',
@@ -227,7 +234,7 @@ function buildCompiledIndex(rawIdx) {
             idxPos: entries.length,
             uid,
             comment: String(row[1] || ''),
-            defaultDisable: row[2] === 1,
+            defaultDisable: row[2] === 1 || NON_BG_DEFAULT_OFF_UIDS.has(uid),
             constant: row[3] === 1,
             position: Number(row[4] ?? 4),
             depth: Number(row[5] ?? 3),
@@ -566,11 +573,36 @@ export function scanWorldbookLocal({
         return true;
     };
 
+    const isGateExplicitlyOn = (u) => Boolean(uidStates && uidStates[String(u)] === true);
+    const isGroupAllowedByMasterGates = (grp) => {
+        if (!grp) return true;
+        if (grp === 'pool_futa_giant' || grp === 'outfit_futa_lock') {
+            return isGateExplicitlyOn(4941) || isGateExplicitlyOn(4916);
+        }
+        if (grp === 'pool_femboy_sissy' || grp === 'outfit_femboy_lock') {
+            return isGateExplicitlyOn(4941) || isGateExplicitlyOn(4917);
+        }
+        if (grp === 'pool_bbc_qos' || grp === 'outfit_qos_lock') {
+            return isGateExplicitlyOn(4944);
+        }
+        if (grp === 'pool_kr_jp_white' || grp === 'racial_fetish_card') {
+            return isGateExplicitlyOn(4942) || isGateExplicitlyOn(4943) || isGateExplicitlyOn(4960);
+        }
+        if (grp === 'pool_xiuse_cooking' || grp === 'xiuse_deck_lock' || grp === 'xiuse_outline_lock') {
+            return isGateExplicitlyOn(4948);
+        }
+        if (grp === 'pool_r18g_extreme' || grp === 'outfit_extreme_lock') {
+            return isGateExplicitlyOn(4951);
+        }
+        return true;
+    };
+
     // 1. Constant entries (always checked in O(constantEntries.length) ~ 150 items)
     const constantHits = [];
     for (const item of idx.constantEntries) {
         if (excludeSet.has(item.uid)) continue;
         if (!isEntryEnabled(item, uidStates)) continue;
+        if (!isGroupAllowedByMasterGates(item.group)) continue;
         constantHits.push(item);
     }
     constantHits.sort((a, b) => b.order - a.order);
@@ -643,13 +675,14 @@ export function scanWorldbookLocal({
         }
     }
 
-    // 3. Filter primary hits by enabled state, excludeSet, and memoized secondary rules
+    // 3. Filter primary hits by enabled state, excludeSet, non-BG master gates, and memoized secondary rules
     const matchedByGroup = new Map();
     let totalMatchedCandidates = 0;
     for (let i = 0; i < primaryHitEntries.length; i++) {
         const item = primaryHitEntries[i];
         if (excludeSet.has(item.uid)) continue;
         if (!isEntryEnabled(item, uidStates)) continue;
+        if (!isGroupAllowedByMasterGates(item.group)) continue;
         if (!matchSecondaryRule(item)) continue;
 
         totalMatchedCandidates++;

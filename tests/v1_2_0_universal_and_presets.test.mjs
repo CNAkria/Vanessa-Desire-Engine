@@ -283,7 +283,7 @@ await runGate(1, '第一层欲望系统预设：V9 默认基准 56 项复位与�
     const resetRes = engineMod.DesireEngine.resetToV9Baseline({ immediateSync: false });
     assert.equal(resetRes.ok, true);
     const enabledUids = Object.entries(de.uidStates).filter(([, v]) => Boolean(v)).map(([k]) => Number(k));
-    assert.equal(enabledUids.length, 55, 'V9 default preset must enable exact 55 clean baseline UIDs (UID 9400 removed in v1.4.0)');
+    assert.equal(enabledUids.length, 42, 'V9 default preset must enable exact 42 clean BG baseline UIDs (non-BG/red-lock pools & UID 9400 excluded in v1.4.2)');
     assert.equal(de.uidStates['9404'], false, 'Orientation 9404 must be OFF after V9 reset');
     assert.equal(de.uidStates['9405'], false, 'Orientation 9405 must be OFF after V9 reset');
     assert.equal(de.paradoxSim.enabled, false, 'Paradox simulation must be OFF after V9 reset');

@@ -300,6 +300,7 @@ export const OptionDock = {
     openVisualSlotIdx: -1,
     pendingScrollSlotIdx: -1,
     styleOpen: false,
+    inlinePaletteOpen: false,
     dbActiveTableId: 'dashboard',
     statusState: { busy: false, label: '', mesId: null },
     previewTimer: null,
@@ -353,7 +354,7 @@ export const OptionDock = {
             this.previewTimer = null;
         }
         this.isPreviewBusy = true;
-        this.statusState = { busy: true, label: '⚡ 正在预览虚空核心思考动效…', mesId: null };
+        this.statusState = { busy: true, label: '⚡ 正在预览底部栏思考动效…', mesId: null };
         this.mountOrUpdate();
         this.updateShimmerBar();
         const ms = Math.max(400, Math.min(10000, Number(durationMs) || 3200));
@@ -368,7 +369,7 @@ export const OptionDock = {
     },
 
     /**
-     * Live update busy state for both the Void Core morph brain + top sweep (`is-busy`)
+     * Live update busy state for both the bottom dock morph brain + top sweep (`is-busy`)
      * and the non-blocking shimmer bar (0 DOM rebuilds when toggling idle <-> busy).
      */
     updateShimmerBar() {
@@ -384,7 +385,7 @@ export const OptionDock = {
         if (header) header.classList.toggle('is-busy', busy);
         const subTag = dock.querySelector('.sw-vc-sub-tag');
         if (subTag) {
-            subTag.textContent = busy ? '思考中…' : 'v1.2';
+            subTag.textContent = busy ? '思考中…' : `v${EXTENSION_VERSION}`;
             subTag.classList.toggle('is-idle', !busy);
         }
         const emptyHint = dock.querySelector('.acu-opt-empty-hint');
@@ -495,7 +496,7 @@ export const OptionDock = {
             tabSig = `ch:${layout}:${sendMode}:${optionCardStyle}:${this.cfgOpen ? 1 : 0}:${this.openVisualSlotIdx}:${enabledSlotCount}:${showChoices ? 1 : 0}:${floorErr}:${visibleChoices.join('|')}:${slots.map(s => `${s.enabled ? 1 : 0}:${s.emoji}:${s.color}:${s.label}`).join(',')}`;
         } else if (activeTab === 'colorizer') {
             const activePal = resolveRolePalette(this.selectedStyleRole || appearedRoles[0] || '奎茵');
-            tabSig = `col:${userState.enableProseColorizer !== false ? 1 : 0}:${enableThoughtFold ? 1 : 0}:${optionCardStyle}:${busyEffect}:${colorizerMode}:${prefs.renderMode}:${prefs.syncBubbleColor ? 1 : 0}:${this.selectedStyleRole}:${this.selectedStyleFaction}:${activePal.c1}:${activePal.c2}:${activePal.tier}:${appearedRoles.join(',')}`;
+            tabSig = `col:${userState.enableProseColorizer !== false ? 1 : 0}:${enableThoughtFold ? 1 : 0}:${optionCardStyle}:${busyEffect}:${colorizerMode}:${prefs.renderMode}:${prefs.syncBubbleColor ? 1 : 0}:${this.inlinePaletteOpen ? 1 : 0}:${this.selectedStyleRole}:${this.selectedStyleFaction}:${activePal.c1}:${activePal.c2}:${activePal.tier}:${appearedRoles.join(',')}`;
         } else if (activeTab === 'database') {
             const dbSummaryKey = hasAcuData
                 ? `${acuTableIds.length}:${acuTableIds.map(id => `${id}:${externalData[id]?.content?.length || 0}`).join(',')}`
@@ -950,7 +951,7 @@ export const OptionDock = {
         ctrlBox.querySelector('.sw-vc-busy-preview-btn')?.addEventListener('click', (e) => {
             e.stopPropagation();
             this.previewBusyEffect(3200);
-            showToast('正在预览虚空核心思考动效（3.2 秒后自动恢复）');
+            showToast('正在预览底部栏思考动效（3.2 秒后自动恢复）');
         });
 
         ctrlBox.querySelector('.sw-vc-rerun-color')?.addEventListener('click', async (e) => {
@@ -966,8 +967,26 @@ export const OptionDock = {
         ctrlBox.appendChild(toastEl);
         frag.appendChild(ctrlBox);
 
-        // Reuse full layered palette drawer inline inside the Colorizer tab
-        frag.appendChild(this.buildStyleDrawer(showToast, { embeddedInTab: true }));
+        // Collapsible trigger bar for the 420-role palette drawer (collapsed by default so bottom dock stays compact ~165px)
+        const appearedRoles = ProseColorizer.getLatestFloorAppearedRoles();
+        const palToggleBtn = document.createElement('button');
+        palToggleBtn.type = 'button';
+        palToggleBtn.className = `sw-vc-palette-toggle${this.inlinePaletteOpen ? ' is-open' : ''}`;
+        palToggleBtn.setAttribute('aria-expanded', this.inlinePaletteOpen ? 'true' : 'false');
+        palToggleBtn.innerHTML = `
+            <span class="sw-vc-pal-toggle-title">🎨 角色配色微调盘（本楼出场 ${appearedRoles.length} 人）</span>
+            <span class="sw-vc-pal-toggle-state">${this.inlinePaletteOpen ? '收起 ▴' : '展开 ▾'}</span>
+        `;
+        palToggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.inlinePaletteOpen = !this.inlinePaletteOpen;
+            this.mountOrUpdate();
+        });
+        frag.appendChild(palToggleBtn);
+
+        if (this.inlinePaletteOpen) {
+            frag.appendChild(this.buildStyleDrawer(showToast, { embeddedInTab: true }));
+        }
         return frag;
     },
 

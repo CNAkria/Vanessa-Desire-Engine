@@ -712,13 +712,32 @@ export const assistantManager = {
         }
     },
 
-    async callRawTaskPrompt(userInput, { taskType = 'tool', customTaskSystem = '', personaOverride = null, contextLimit = 8, silentBusy = false, apiConfigOverride = null } = {}) {
+    async callRawTaskPrompt(userInput, { taskType = 'tool', customTaskSystem = '', personaOverride = null, contextLimit = 8, maxContextChars = 0, silentBusy = false, apiConfigOverride = null } = {}) {
         await loadSigeaSeed();
         const persona = personaOverride || getActivePersona();
         const resolved = await resolvePersonaProfile(persona);
         const userPersona = getUserPersona();
         const injectSt = userState.injectSTContext !== false;
-        const stChatContext = injectSt && contextLimit > 0 ? getPurifiedChatContext(contextLimit, userState) : [];
+        let stChatContext = injectSt && contextLimit > 0 ? getPurifiedChatContext(contextLimit, userState) : [];
+        if (maxContextChars > 0 && stChatContext.length > 0) {
+            const capped = [];
+            let remain = maxContextChars;
+            for (let i = stChatContext.length - 1; i >= 0 && remain > 0; i--) {
+                const item = stChatContext[i];
+                const msg = String(item?.message || '');
+                if (!msg) continue;
+                if (msg.length <= remain) {
+                    capped.unshift(item);
+                    remain -= msg.length;
+                } else if (remain >= 200) {
+                    capped.unshift({ ...item, message: msg.slice(-remain) });
+                    remain = 0;
+                } else {
+                    break;
+                }
+            }
+            stChatContext = capped;
+        }
         const sceneAnchors = injectSt ? extractSceneAnchors(stChatContext) : '';
         const innerWorldSummary = InnerWorldManager.getSummaryContext();
         const extraWorldbookContext = await resolveSelectedExtraEntries(userState.selectedWorldbookEntries);
@@ -1594,8 +1613,11 @@ export const assistantManager = {
         }
 
         const currentItems = Array.isArray(userState.dynamicPool?.items) ? userState.dynamicPool.items : [];
+        const commentFreq = Number(userState.commentFrequency);
         const shouldAutoBuild = (strategy === 'clear_rebuild' || (strategy === 'bucket_auto' && currentItems.length === 0))
             && userState.enableDynamicPool === true
+            && userState.cortexAutoRefillEnabled === true
+            && Number.isFinite(commentFreq) && commentFreq > 0
             && !this.isApiFuseTripped()
             && !this.ui?.isLocked
             && (typeof document === 'undefined' || !document.hidden)
@@ -1647,6 +1669,7 @@ export const assistantManager = {
                     taskType: 'dynamic_pool',
                     customTaskSystem,
                     contextLimit: 12,
+                    maxContextChars: 6000,
                     silentBusy: !force,
                     apiConfigOverride: cortexCfg,
                 }

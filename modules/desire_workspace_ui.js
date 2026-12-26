@@ -179,6 +179,8 @@ const CORRUPTION_QUADRANTS = Object.freeze([
 
 const KNOWLEDGE_MASTER_GATES = Object.freeze([
     { uid: 4903, label: '足控与鞋袜知识总闸', desc: '放行足部形色、鞋袜气味与足穴玩法词条库', redLock: false },
+    { uid: 4908, label: '跨国多妈·媚黑与异种总闸', desc: '受二级红锁保护，放行扶她伪娘、跨国多妈、媚黑与异种词池', redLock: true },
+    { uid: 4909, label: '人体改造·超凡与猎奇总闸', desc: '受二级红锁保护，放行人体改造、奇幻机关与秀色猎奇词池', redLock: true },
     { uid: 4948, label: '秀色与猎奇血腥总闸', desc: '受二级红锁保护，开启秀色女畜模拟时自动联动代开', redLock: true },
     { uid: 4951, label: '极端肉体改造总闸', desc: '受二级红锁保护，开启极端改造模拟时自动联动代开', redLock: true },
 ]);
@@ -2209,7 +2211,12 @@ export function renderStandaloneWorldbookHtml() {
                                         </div>
                                         <div class="vde-uid-desc">${esc(it.contentPreview)}</div>
                                     </div>
-                                    <button type="button" class="vde-switch${!it.disable ? ' is-on' : ''}" data-vde-act="wb-toggle-uid" data-uid="${it.uid}" aria-pressed="${!it.disable ? 'true' : 'false'}"></button>
+                                    ${(() => {
+                                        const liveOn = Object.prototype.hasOwnProperty.call(de.uidStates || {}, String(it.uid))
+                                            ? Boolean(de.uidStates[String(it.uid)])
+                                            : (it.enabled !== undefined ? Boolean(it.enabled) : !Boolean(it.disable));
+                                        return `<button type="button" class="vde-switch${liveOn ? ' is-on' : ''}" data-vde-act="wb-toggle-uid" data-uid="${it.uid}" aria-pressed="${liveOn ? 'true' : 'false'}"></button>`;
+                                    })()}
                                 </div>
                             `).join('')}
                         </div>
@@ -2951,26 +2958,42 @@ export const DesireWorkspace = {
                 return;
             }
             if (act === 'paradox-dismiss') {
-                DesireEngine.dismissParadoxSimulation();
-                this.showLocalToast(root, '已关闭全部世界观模拟，并在下轮注入一次性的幻境收束回退令', showToast);
+                const disRes = DesireEngine.dismissParadoxSimulation();
+                this.showLocalToast(
+                    root,
+                    disRes?.pendingDismissNotice
+                        ? '已关闭全部世界观模拟，并在下轮注入一次性的幻境收束回退令'
+                        : '当前未开启任何世界观模拟，已保持洁净基线',
+                    showToast
+                );
                 rerenderBoth();
                 return;
             }
             if (act === 'toggle-uid' || act === 'wb-toggle-uid') {
                 const uid = Number(btn.dataset.uid);
+                const syncWbRow = (targetUid, enabledVal) => {
+                    if (!localUi.wbListResult?.items) return;
+                    const hit = localUi.wbListResult.items.find(x => Number(x.uid) === Number(targetUid));
+                    if (hit) {
+                        hit.enabled = Boolean(enabledVal);
+                        hit.disable = !Boolean(enabledVal);
+                    }
+                };
                 const res = DesireEngine.toggleUid(uid);
                 if (res.requireRedLock) {
                     localUi.redLockPrompt = {
                         title: V10_4_UID_LABELS[String(uid)] || `UID #${uid}`,
-                        desc: '该条目属于重口词池，受二级红锁保护，请确认解锁。',
+                        desc: '该条目属于非纯男女或重口词池，受二级红锁保护，请确认解锁。',
                         onConfirm: () => {
-                            DesireEngine.toggleUid(uid, true, { redLockConfirmed: true });
+                            const unlockedRes = DesireEngine.toggleUid(uid, true, { redLockConfirmed: true });
+                            syncWbRow(uid, unlockedRes.enabled !== false);
+                            saveState();
                             this.showLocalToast(root, `已解锁开启 #${uid}`, showToast);
                         },
                     };
-                } else if (act === 'wb-toggle-uid' && localUi.wbListResult?.items) {
-                    const hit = localUi.wbListResult.items.find(x => Number(x.uid) === uid);
-                    if (hit) hit.disable = !res.enabled;
+                } else {
+                    syncWbRow(uid, res.enabled);
+                    saveState();
                 }
                 rerenderBoth();
                 return;
@@ -3059,6 +3082,7 @@ export const DesireWorkspace = {
                 const fn = localUi.redLockPrompt?.onConfirm;
                 localUi.redLockPrompt = null;
                 if (typeof fn === 'function') fn();
+                saveState();
                 rerenderBoth();
                 return;
             }

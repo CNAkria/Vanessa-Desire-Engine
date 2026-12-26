@@ -194,7 +194,7 @@ console.log('=== Vanessa Desire Engine v1.3.0 (Lilith + Cortex + Sigea v4.3.3) R
 // Gate 01: Sigea v4.3.3 Chinese compound collision guard & 25 common-word exemptions
 await runGate(1, 'v4.3.3 中文复合词防误染边界 (isChineseCompoundCollision) 与 25 项常用词豁免', () => {
     storageMod.userState.enableSigeaBuiltinPack = true;
-    assert.equal(configMod.EXTENSION_VERSION, '1.4.1');
+    assert.equal(configMod.EXTENSION_VERSION, '1.4.2');
     assert.equal(configMod.CORE_SHELL_VERSION, '4.3.4');
     assert.equal(paletteMod.COMMON_WORD_EXEMPT_NAMES.size, 25);
 

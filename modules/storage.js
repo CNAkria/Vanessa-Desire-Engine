@@ -433,6 +433,8 @@ export function validateState() {
     g.autoRetryOnRefusal = Boolean(g.autoRetryOnRefusal);
     g.enableApiErrorFuse = g.enableApiErrorFuse !== false;
     g.applyTheaterToLilith = Boolean(g.applyTheaterToLilith);
+    // Always start with theater bar collapsed on page boot/refresh so #lilith-chat-history preserves full height
+    g.theaterExpanded = false;
     g.panelChatScope = g.panelChatScope === 'chat' ? 'chat' : 'persona';
     g.cortexPiggybackOnComment = g.cortexPiggybackOnComment !== false;
     g.cortexApiPresetName = typeof g.cortexApiPresetName === 'string' ? g.cortexApiPresetName : '';

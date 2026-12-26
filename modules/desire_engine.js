@@ -64,6 +64,7 @@ import {
     parseOpenAiStreamOrJsonResponse,
 } from './jailbreak.js';
 import { purifyMessage } from './purifier.js';
+import { getAllPaletteEntries } from './palette_registry.js';
 
 const EXCL_STRIP_RE = /[\uFF01\u0021]/g;
 const PROSE_UID_SET = new Set(PROSE_STYLES.map(p => Number(p.uid)));
@@ -71,10 +72,10 @@ const GAZE_UIDS = TAB1_SUBJECT_SPEC.gazeLens.map(g => Number(g.uid));
 const AGENCY_ACTIVE_UIDS = [9406, 9397, 9402];
 const AGENCY_RESERVED_UID = 9407;
 const RED_LOCK_UID_SET = new Set([
-    4074,
-    4948,
-    4951,
-    ...(ABYSS_POOLS_4.find(p => p.redLock)?.uids || []),
+    4074, 4489, 4507,
+    4908, 4909, 4916, 4917,
+    4941, 4942, 4943, 4944, 4945, 4946, 4947, 4948, 4951, 4960,
+    ...ABYSS_POOLS_4.filter(p => p.redLock).flatMap(p => p.uids || []),
 ]);
 
 export const DESIRE_API_MODE_META = Object.freeze({
@@ -618,6 +619,136 @@ export function resetCurrentChatStats() {
     return bucket.chatStatCounters;
 }
 
+const DOSSIER_DIFF_SECTIONS = Object.freeze([
+    'evilWoman',
+    'stealthCuckold',
+    'wear',
+    'ntr',
+    'ntl',
+    'cycle',
+    'sexCurrency',
+    'surface',
+    'inner',
+    'purity',
+]);
+
+function isJsonEqual(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+    return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Compress a full chat state snapshot into a sparse `_v: 2` delta representation (>80% smaller in .jsonl).
+ * Only stores non-default fields per character dossier while preserving 100% lossless hydration parity.
+ */
+export function compactChatSnapshot(fullSnap) {
+    if (!fullSnap || typeof fullSnap !== 'object') return null;
+    if (fullSnap._v === 2) return deepClone(fullSnap);
+
+    const defStats = createDefaultChatStatCounters();
+    const compactStats = {};
+    for (const [k, defVal] of Object.entries(defStats)) {
+        const curVal = Number(fullSnap.chatStatCounters?.[k] ?? defVal);
+        if (curVal !== defVal) compactStats[k] = curVal;
+    }
+
+    const compactDossiers = {};
+    for (const [roleName, dossier] of Object.entries(fullSnap.dossiers || {})) {
+        if (!dossier || typeof dossier !== 'object') continue;
+        const anat = (dossier.anatomyType === 'male' || dossier.anatomyType === 'futa') ? dossier.anatomyType : 'female';
+        const base = createDefaultDossier(roleName, anat);
+        const diff = {};
+        if (anat !== 'female') diff.anatomyType = anat;
+
+        // Diff hotzones sparsely: keep only entries with dev > 0, level > 0, or custom notes
+        const hzDiff = {};
+        for (const [hzId, hz] of Object.entries(dossier.hotzones || {})) {
+            if (!hz || typeof hz !== 'object') continue;
+            const defHz = base.hotzones?.[hzId];
+            const entryDiff = {};
+            const devNum = Number(hz.dev) || 0;
+            const lvNum = Number(hz.level) || 0;
+            if (devNum !== (defHz?.dev ?? 0)) entryDiff.dev = devNum;
+            if (lvNum !== (defHz?.level ?? 0)) entryDiff.level = lvNum;
+            if (hz.initialNote && hz.initialNote !== defHz?.initialNote) entryDiff.initialNote = hz.initialNote;
+            if (hz.currentNote && hz.currentNote !== defHz?.currentNote) entryDiff.currentNote = hz.currentNote;
+            if (Object.keys(entryDiff).length > 0) {
+                hzDiff[hzId] = entryDiff;
+            }
+        }
+        if (Object.keys(hzDiff).length > 0) diff.hotzones = hzDiff;
+
+        for (const sec of DOSSIER_DIFF_SECTIONS) {
+            const curSec = dossier[sec];
+            const defSec = base[sec];
+            if (!curSec || typeof curSec !== 'object' || !defSec) continue;
+            const secDiff = {};
+            for (const [k, v] of Object.entries(curSec)) {
+                if (!isJsonEqual(v, defSec[k])) {
+                    secDiff[k] = deepClone(v);
+                }
+            }
+            if (Object.keys(secDiff).length > 0) {
+                diff[sec] = secDiff;
+            }
+        }
+        compactDossiers[roleName] = diff;
+    }
+
+    return {
+        _v: 2,
+        activeCharName: String(fullSnap.activeCharName || ''),
+        chatStatCounters: compactStats,
+        dossiers: compactDossiers,
+    };
+}
+
+/**
+ * Losslessly hydrate either a `_v: 2` sparse delta snapshot or a legacy v1 full snapshot back into runtime format.
+ */
+export function hydrateChatSnapshot(rawSnap) {
+    if (!rawSnap || typeof rawSnap !== 'object') return null;
+    if (rawSnap._v !== 2) {
+        return {
+            activeCharName: String(rawSnap.activeCharName || ''),
+            dossiers: deepClone(rawSnap.dossiers || {}),
+            chatStatCounters: { ...createDefaultChatStatCounters(), ...(deepClone(rawSnap.chatStatCounters || {})) },
+        };
+    }
+
+    const hydratedDossiers = {};
+    for (const [roleName, diff] of Object.entries(rawSnap.dossiers || {})) {
+        if (!diff || typeof diff !== 'object') continue;
+        const anat = (diff.anatomyType === 'male' || diff.anatomyType === 'futa') ? diff.anatomyType : 'female';
+        const base = createDefaultDossier(roleName, anat);
+        if (diff.hotzones && typeof diff.hotzones === 'object') {
+            for (const [hzId, hzPatch] of Object.entries(diff.hotzones)) {
+                if (!base.hotzones[hzId] || !hzPatch || typeof hzPatch !== 'object') continue;
+                Object.assign(base.hotzones[hzId], deepClone(hzPatch));
+            }
+        }
+        for (const sec of DOSSIER_DIFF_SECTIONS) {
+            const secPatch = diff[sec];
+            if (!secPatch || typeof secPatch !== 'object') continue;
+            if (sec === 'evilWoman' && secPatch.fourOptions && typeof secPatch.fourOptions === 'object') {
+                const { fourOptions, ...rest } = secPatch;
+                Object.assign(base.evilWoman, deepClone(rest));
+                base.evilWoman.fourOptions = { ...base.evilWoman.fourOptions, ...deepClone(fourOptions) };
+            } else {
+                Object.assign(base[sec], deepClone(secPatch));
+            }
+        }
+        hydratedDossiers[roleName] = base;
+    }
+
+    return {
+        activeCharName: String(rawSnap.activeCharName || ''),
+        dossiers: hydratedDossiers,
+        chatStatCounters: { ...createDefaultChatStatCounters(), ...(deepClone(rawSnap.chatStatCounters || {})) },
+    };
+}
+
 function captureChatSnapshot() {
     const bucket = getChatDesireState();
     return deepClone({
@@ -628,11 +759,12 @@ function captureChatSnapshot() {
 }
 
 function applyChatSnapshot(snap) {
-    if (!snap || typeof snap !== 'object') return false;
+    const hydrated = hydrateChatSnapshot(snap);
+    if (!hydrated) return false;
     const bucket = getChatDesireState();
-    bucket.activeCharName = String(snap.activeCharName || '');
-    bucket.dossiers = deepClone(snap.dossiers || {});
-    bucket.chatStatCounters = { ...createDefaultChatStatCounters(), ...(deepClone(snap.chatStatCounters || {})) };
+    bucket.activeCharName = hydrated.activeCharName;
+    bucket.dossiers = hydrated.dossiers;
+    bucket.chatStatCounters = hydrated.chatStatCounters;
     const de = getDesireState();
     de.activeCharName = bucket.activeCharName;
     de.dossiers = bucket.dossiers;
@@ -653,9 +785,10 @@ function prepareFloorMutationBaseline(mesId, swipeId, { isFullFloorRun = false }
     const existingBaseline = msg?.extra?.vdePreFloorBaseline || floorBaselineCache.get(floorKey) || null;
     if (!existingBaseline) {
         const snap = captureChatSnapshot();
-        floorBaselineCache.set(floorKey, snap);
+        const compact = compactChatSnapshot(snap);
+        floorBaselineCache.set(floorKey, compact);
         if (msg) {
-            msg.extra.vdePreFloorBaseline = deepClone(snap);
+            msg.extra.vdePreFloorBaseline = deepClone(compact);
             saveChatMessagesSafe();
         }
     } else {
@@ -674,7 +807,8 @@ function commitFloorSwipeSnapshot(mesId, swipeId) {
     const chatKey = getCurrentDesireChatKey();
     const floorKey = `${chatKey}:${idx}`;
     const snap = captureChatSnapshot();
-    floorSwipeCache.set(`${floorKey}:${swKey}`, snap);
+    const compact = compactChatSnapshot(snap);
+    floorSwipeCache.set(`${floorKey}:${swKey}`, compact);
     lastAppliedSwipeMap.set(floorKey, swKey);
     const ctx = getSTContext();
     const msg = Array.isArray(ctx?.chat) ? ctx.chat[idx] : null;
@@ -683,7 +817,7 @@ function commitFloorSwipeSnapshot(mesId, swipeId) {
         if (!msg.extra.vdeSwipeResult || typeof msg.extra.vdeSwipeResult !== 'object') {
             msg.extra.vdeSwipeResult = {};
         }
-        msg.extra.vdeSwipeResult[swKey] = deepClone(snap);
+        msg.extra.vdeSwipeResult[swKey] = deepClone(compact);
         saveChatMessagesSafe();
     }
 }
@@ -1030,6 +1164,33 @@ export function normalizeDesireEngineState(raw) {
     if (merged.uiState.qrChainJoiner !== '然后') merged.uiState.qrChainJoiner = '同时';
     if (!['battle', 'shop', 'identity'].includes(merged.uiState.ewSubView)) merged.uiState.ewSubView = 'battle';
     if (!['roleplay', 'positions'].includes(merged.uiState.playSubMode)) merged.uiState.playSubMode = 'roleplay';
+
+    // One-time v1.4.2 lossless migration: lock non-BG/red-lock pools, clear legacy 9400 brake lock & ghost dismiss notice
+    if (!merged._migratedV142CleanPools) {
+        const cleanPoolUids = [9400, 4908, 4909, 4916, 4917, 4941, 4942, 4943, 4944, 4945, 4946, 4947, 4948, 4951, 4960];
+        const protectedLinkedGates = new Set();
+        for (const [sysId, isOn] of Object.entries(merged.enabledSystems || {})) {
+            if (!isOn) continue;
+            const suite = SYSTEM_SUITES_14[sysId];
+            if (!suite) continue;
+            if ((suite.redLock || suite.tabCategory === 'simulation') && Array.isArray(suite.linkedGateUids)) {
+                for (const g of suite.linkedGateUids) protectedLinkedGates.add(Number(g));
+            }
+        }
+        for (const u of cleanPoolUids) {
+            if (protectedLinkedGates.has(u)) continue;
+            merged.uidStates[String(u)] = false;
+        }
+        const hasActiveSim = Object.values(SYSTEM_SUITES_14).some(
+            s => s.tabCategory === 'simulation' && Boolean(merged.enabledSystems?.[s.id])
+        ) || (SYSTEM_SUITES_14.B5_worldviews_802c?.allUids || []).some(
+            u => Boolean(merged.uidStates?.[String(u)])
+        );
+        if (!merged.paradoxSim.enabled && !hasActiveSim) {
+            merged.paradoxSim.pendingDismissNotice = false;
+        }
+        merged._migratedV142CleanPools = true;
+    }
 
     return merged;
 }
@@ -2365,13 +2526,17 @@ export const DesireEngine = {
     dismissParadoxSimulation({ immediateSync = false } = {}) {
         const de = getDesireState();
         const updates = {};
+        const b5wUids = SYSTEM_SUITES_14.B5_worldviews_802c?.allUids || [];
+        const hadActiveSim = Boolean(de.paradoxSim?.enabled)
+            || Object.entries(SYSTEM_SUITES_14).some(([id, suite]) => suite.tabCategory === 'simulation' && Boolean(de.enabledSystems?.[id]))
+            || b5wUids.some(u => Boolean(de.uidStates?.[String(u)]));
+
         for (const [id, suite] of Object.entries(SYSTEM_SUITES_14)) {
             if (suite.tabCategory === 'simulation' && de.enabledSystems[id]) {
                 const res = this.toggleSystemSuite(id, false, { immediateSync });
                 if (res?.updates) Object.assign(updates, res.updates);
             }
         }
-        const b5wUids = SYSTEM_SUITES_14.B5_worldviews_802c?.allUids || [];
         const b5OffUpdates = {};
         for (const u of b5wUids) {
             if (de.uidStates?.[String(u)]) {
@@ -2385,11 +2550,15 @@ export const DesireEngine = {
             batchSetUidsEnabled(b5OffUpdates, { immediate: Boolean(immediateSync) }).catch(() => {});
         }
         de.paradoxSim.enabled = false;
-        de.paradoxSim.pendingDismissNotice = true;
+        de.paradoxSim.pendingDismissNotice = hadActiveSim;
         saveState();
         syncPromptsSafely();
         this.emitChange('paradox_dismiss');
-        return { ok: true, pendingDismissNotice: true, updates };
+        return { ok: true, pendingDismissNotice: hadActiveSim, hadActiveSim, updates };
+    },
+
+    closeAllSimulations(opts = {}) {
+        return this.dismissParadoxSimulation(opts);
     },
 
     equipPersistentItem({ id = '', name = '', target = '', effect = '', source = 'darkweb' } = {}) {
@@ -2949,15 +3118,83 @@ export const DesireEngine = {
         return next;
     },
 
+    detectFloorFeaturedCharacter(cleanProse = '') {
+        const prose = String(cleanProse || '').trim();
+        if (!prose) return '';
+        const ctx = getSTContext();
+        const bucket = getChatDesireState();
+        const de = getDesireState();
+        const protagSet = new Set([
+            stripExcl(ctx?.name1 || ''),
+            '希恩',
+            '玩家',
+            '主角',
+            '旁白',
+            '当前出场角色',
+        ].filter(Boolean));
+
+        const candidates = new Set();
+        const addCand = (rawNm) => {
+            const nm = stripExcl(rawNm || '');
+            if (!nm || nm.length < 2 || protagSet.has(nm) || isGenericWorldCardName(nm)) return;
+            candidates.add(nm);
+        };
+
+        for (const k of Object.keys(bucket.dossiers || {})) addCand(k);
+        for (const c of (de.customRoles || [])) addCand(c);
+        for (const r of this.scanPresentRoles()) addCand(r);
+        try {
+            const paletteEntries = getAllPaletteEntries();
+            if (Array.isArray(paletteEntries)) {
+                for (const p of paletteEntries) {
+                    if (p?.name) addCand(p.name);
+                }
+            }
+        } catch { /* ignore */ }
+
+        let bestName = '';
+        let bestCount = 0;
+        for (const nm of candidates) {
+            const cnt = prose.split(nm).length - 1;
+            if (cnt < 2) continue;
+            if (
+                cnt > bestCount ||
+                (cnt === bestCount && nm.length > bestName.length)
+            ) {
+                bestCount = cnt;
+                bestName = nm;
+            }
+        }
+        return bestName;
+    },
+
     scanProseForLocalUpdates(rawText = '', charName = '', floorSwipeKey = '') {
-        const text = String(rawText || '');
+        // Strip IDE pre-check comments & thinking blocks so negative-rule prechecks never pollute intimate stats
+        const text = String(rawText || '')
+            .replace(/<!--[\s\S]*?-->/g, ' ')
+            .replace(/<(?:thinking|think|thought)\b[^>]*>[\s\S]*?<\/(?:thinking|think|thought)>/gi, ' ')
+            .replace(/<\/?(?:content|hidden)\b[^>]*>/gi, ' ')
+            .trim();
         const de = getDesireState();
         const unlockedNow = [];
         const flags = { sex: false, creampie: false, orgasm: false };
+        let resolvedCharName = stripExcl(charName || '');
 
-        if (text.trim().length > 20) {
+        if (text.length > 20) {
             const stats = getChatStatCounters();
-            const dossier = ensureCharacterDossier(charName);
+            if (!resolvedCharName) {
+                const detected = this.detectFloorFeaturedCharacter(text);
+                if (detected) {
+                    resolvedCharName = detected;
+                    if (de.targetScope !== 'focused') {
+                        const bucket = getChatDesireState();
+                        bucket.activeCharName = detected;
+                        de.activeCharName = detected;
+                    }
+                }
+            }
+            const dossier = ensureCharacterDossier(resolvedCharName);
+            resolvedCharName = dossier.name;
             const intimateHit = /高潮|抽插|喘息|射精|内射|湿润|腿间|呻吟|揉捏|丝袜|舌尖|含住/.test(text);
             const orgasmHit = /高潮|潮吹|失神痉挛|泄身/.test(text);
             const creampieHit = /内射|灌满|子宫口|射在里面/.test(text);
@@ -3046,7 +3283,7 @@ export const DesireEngine = {
         if (unlockedNow.length > 0 || peachRoll || flags.sex || flags.orgasm || flags.creampie) {
             this.emitChange('local_scan');
         }
-        return { unlockedNow, peachRoll, countedFlags: flags };
+        return { unlockedNow, peachRoll, countedFlags: flags, resolvedCharName };
     },
 
     // ==================== 4-Mode API Routing & <vde_state_patch> Piggyback ====================
@@ -3318,7 +3555,26 @@ export const DesireEngine = {
         };
     },
 
+    _standalonePatchInFlightPromise: null,
+
     async callStandaloneStatePatchApi(rawProse, cfgOverride = null) {
+        if (this._standalonePatchInFlightPromise) {
+            return this._standalonePatchInFlightPromise;
+        }
+        const run = (async () => {
+            return this._executeStandaloneStatePatchApi(rawProse, cfgOverride);
+        })();
+        this._standalonePatchInFlightPromise = run;
+        try {
+            return await run;
+        } finally {
+            if (this._standalonePatchInFlightPromise === run) {
+                this._standalonePatchInFlightPromise = null;
+            }
+        }
+    },
+
+    async _executeStandaloneStatePatchApi(rawProse, cfgOverride = null) {
         const cfg = cfgOverride ? { ...this.resolveStandaloneApiConfig(), ...cfgOverride } : this.resolveStandaloneApiConfig();
         const apiKey = String(cfg.apiKey || '').trim();
         const rawBase = String(cfg.baseUrl || '').trim().replace(/\/+$/, '');

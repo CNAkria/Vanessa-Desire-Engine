@@ -379,9 +379,11 @@ const EVIL_WOMAN_WEAPON_UIDS = Object.freeze([9547, 9548, 9549, 9550, 9551]);
 
 const SIMULATION_PRIORITY_EXTRA_UIDS = Object.freeze([4958, 4959, 9590, 9591, 9592, 9593]);
 
-const KUNLUN_STITCH_ANCHOR_RE = /以上缝合位置|结尾不动/;
-const KUNLUN_TAIL_SHELL_RE = /结尾开始|破限随机数字加强|ToolCall|fastio|write_story_turn|Agent Dispatch|Pipe Primed/i;
-const TOOLCALL_TAIL_RE = /ToolCall|fastio|write_story_turn|Agent Dispatch|Pipe Primed/i;
+const KUNLUN_STITCH_ANCHOR_RE = /<\/Writing\s*Guide>|以上缝合位置|结尾不动/i;
+const KUNLUN_POST_CHAT_BOUNDARY_RE = /<\/conversation_transcript>|<\/历史记录>|<\/已归档历史转录与章节>/i;
+const KUNLUN_CHAT_OPEN_BOUNDARY_RE = /<conversation_transcript>|<历史记录>/i;
+const KUNLUN_TAIL_SHELL_RE = /【ToolCall引导】|<communication_style>\s*-\s*Operating Model:\s*TRIPARTITE|<roll_number>\s*\{\{|结尾开始|破限随机数字加强/i;
+const TOOLCALL_TAIL_RE = /【ToolCall引导】|ToolCall|write_story_turn|Agent Dispatch|Pipe Primed/i;
 
 function unwrapTagBlock(raw, tagName) {
     const s = String(raw || '').trim();
@@ -550,6 +552,7 @@ function stripMetaBlocksForAnchor(raw) {
     return String(raw || '')
         .replace(/<!--[\s\S]*?-->/g, ' ')
         .replace(/<(?:thinking|think|thought)\b[^>]*>[\s\S]*?<\/(?:thinking|think|thought)>/gi, ' ')
+        .replace(/<\/?(?:content|hidden)\b[^>]*>/gi, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 }
@@ -587,21 +590,21 @@ function hasEnabledPostHistoryPromptOrder(ctx) {
 }
 
 /**
- * Locate the exact Kunlun stitch anchor (`📌 ----以上缝合位置。结尾不动`) or pre-jailbreak boundary,
- * ensuring overrides sit strictly AFTER all preset style/anti-horny rules and strictly BEFORE the
- * 64k-char `🎬 结尾开始` + 3× `🎲 破限随机数字加强` + 6× `ToolCall` shell.
+ * Locate the exact Kunlun stitch anchor (`</Writing Guide>` / `📌 ----以上缝合位置。结尾不动`) or pre-jailbreak boundary,
+ * scanning strictly AFTER `chatAnchorIdx` so pre-chat transcript wrappers (containing FastIO/script names) are NEVER matched.
  */
 function findPrecisionInsertIndex(chat, startAfterIdx = -1) {
-    // Priority 1: Exact Kunlun stitch anchor (`📌 ----以上缝合位置。结尾不动`)
-    for (let i = Math.max(0, startAfterIdx + 1); i < chat.length; i++) {
+    const scanStart = Math.max(0, startAfterIdx + 1);
+    // Priority 1: Exact Kunlun stitch anchor (`</Writing Guide>` / `📌 ----以上缝合位置。结尾不动`)
+    for (let i = scanStart; i < chat.length; i++) {
         const content = String(chat[i]?.content || '');
         if (KUNLUN_STITCH_ANCHOR_RE.test(content)) {
             return { insertIdx: i, anchorType: 'kunlun_stitch_anchor' };
         }
     }
 
-    // Priority 2: Before Kunlun tail shell (`🎬 结尾开始` / `🎲 破限随机数字加强` / `ToolCall`)
-    for (let i = Math.max(0, startAfterIdx + 1); i < chat.length; i++) {
+    // Priority 2: Before Kunlun tail shell (`【ToolCall引导】` / `🎬 结尾开始` / `🎲 破限随机数字加强` / TRIPARTITE)
+    for (let i = scanStart; i < chat.length; i++) {
         const content = String(chat[i]?.content || '');
         if (KUNLUN_TAIL_SHELL_RE.test(content)) {
             return { insertIdx: i, anchorType: 'before_jailbreak_shell' };
@@ -610,18 +613,23 @@ function findPrecisionInsertIndex(chat, startAfterIdx = -1) {
 
     // Priority 3: Standard prefill-safe tail fallback (protect trailing assistant prefill, ToolCall & short [user, assistant] handshake)
     let insertIdx = chat.length;
-    while (insertIdx > 0 && chat[insertIdx - 1]?.role === 'assistant') {
+    while (insertIdx > scanStart && chat[insertIdx - 1]?.role === 'assistant') {
         insertIdx--;
     }
     const hadTrailingAssistantPrefill = insertIdx < chat.length;
 
-    while (insertIdx > 0 && TOOLCALL_TAIL_RE.test(String(chat[insertIdx - 1]?.content || ''))) {
-        insertIdx--;
+    while (insertIdx > scanStart) {
+        const prevContent = String(chat[insertIdx - 1]?.content || '');
+        if (TOOLCALL_TAIL_RE.test(prevContent) || KUNLUN_TAIL_SHELL_RE.test(prevContent)) {
+            insertIdx--;
+        } else {
+            break;
+        }
     }
 
     if (
         hadTrailingAssistantPrefill &&
-        insertIdx > 0 &&
+        insertIdx > scanStart &&
         chat[insertIdx - 1]?.role === 'user' &&
         String(chat[insertIdx - 1]?.content || '').trim().length < 120
     ) {
@@ -637,6 +645,69 @@ function findPrecisionInsertIndex(chat, startAfterIdx = -1) {
         }
     }
     return { insertIdx, anchorType: hadTrailingAssistantPrefill ? 'before_prefill' : 'post_history_tail' };
+}
+
+/**
+ * Locate the real chat history region `(chatRegionStart, chatRegionEnd)` inside `eventData.chat`
+ * so `<vde_local_worldbook>` (@D2) and `chatAnchorIdx` ALWAYS stay strictly inside chat history
+ * (between `<conversation_transcript>` / `<历史记录>` and `</conversation_transcript>` / `</历史记录>`).
+ */
+function findChatRegionBounds(chat) {
+    let chatRegionEnd = chat.length;
+    let foundExplicitPostBoundary = false;
+
+    // 1. Prefer explicit post-chat closing boundary (`</conversation_transcript>` / `</历史记录>` / `</已归档历史转录与章节>`)
+    for (let i = 0; i < chat.length; i++) {
+        const c = String(chat[i]?.content || '');
+        if (KUNLUN_POST_CHAT_BOUNDARY_RE.test(c)) {
+            chatRegionEnd = i;
+            foundExplicitPostBoundary = true;
+            break;
+        }
+    }
+
+    // 2. Fallback for non-Kunlun or simplified fixtures: scan backward from tail for stitch anchor or tail shells/prefills
+    if (!foundExplicitPostBoundary) {
+        let stitchEnd = -1;
+        for (let i = chat.length - 1; i >= 0; i--) {
+            const c = String(chat[i]?.content || '');
+            if (KUNLUN_STITCH_ANCHOR_RE.test(c)) {
+                stitchEnd = i;
+                break;
+            }
+        }
+        if (stitchEnd >= 0) {
+            chatRegionEnd = stitchEnd;
+        } else {
+            let tailIdx = chat.length;
+            while (tailIdx > 0) {
+                const msg = chat[tailIdx - 1];
+                const c = String(msg?.content || '');
+                if (KUNLUN_TAIL_SHELL_RE.test(c) || TOOLCALL_TAIL_RE.test(c)) {
+                    tailIdx--;
+                    continue;
+                }
+                if (msg?.role === 'assistant' && tailIdx === chat.length && c.trim().length < 80) {
+                    tailIdx--;
+                    continue;
+                }
+                break;
+            }
+            chatRegionEnd = tailIdx;
+        }
+    }
+
+    // 3. Locate chatRegionStart (`<conversation_transcript>` / `<历史记录>`) strictly before chatRegionEnd
+    let chatRegionStart = -1;
+    for (let i = Math.min(chatRegionEnd - 1, chat.length - 1); i >= 0; i--) {
+        const c = String(chat[i]?.content || '');
+        if (KUNLUN_CHAT_OPEN_BOUNDARY_RE.test(c) && !KUNLUN_POST_CHAT_BOUNDARY_RE.test(c)) {
+            chatRegionStart = i;
+            break;
+        }
+    }
+
+    return { chatRegionStart, chatRegionEnd };
 }
 
 /**
@@ -681,7 +752,13 @@ function buildLocalScanCorpus(eventChat, chatAnchorIdx, scanDepth = 2) {
             if (!m || m.role !== 'system') continue;
             const c = String(m.content || '').trim();
             if (!c || c.length < 40) continue;
-            if (c.includes('<vde_') || KUNLUN_TAIL_SHELL_RE.test(c) || KUNLUN_STITCH_ANCHOR_RE.test(c)) continue;
+            if (
+                c.includes('<vde_') ||
+                KUNLUN_TAIL_SHELL_RE.test(c) ||
+                KUNLUN_STITCH_ANCHOR_RE.test(c) ||
+                KUNLUN_CHAT_OPEN_BOUNDARY_RE.test(c) ||
+                KUNLUN_POST_CHAT_BOUNDARY_RE.test(c)
+            ) continue;
             const slice = c.slice(0, maxLoreChars - loreChars);
             parts.push(slice);
             loreChars += slice.length;
@@ -716,7 +793,7 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
         }
     }
 
-    // 2. Locate chatAnchorIdx (latest real chat turn inside eventData.chat)
+    // 2. Locate real chat region bounds `(chatRegionStart, chatRegionEnd)` & `chatAnchorIdx`
     let chatAnchorIdx = -1;
     const ctx = getSTContext();
     let latestRealSnippet = '';
@@ -735,9 +812,11 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
         }
     }
 
-    // First locate rough pre-tail upper bound so chatAnchorIdx never matches inside Kunlun tail blocks
-    const roughTail = findPrecisionInsertIndex(chat, -1);
-    for (let i = Math.min(roughTail.insertIdx - 1, chat.length - 1); i >= 0; i--) {
+    const { chatRegionStart, chatRegionEnd } = findChatRegionBounds(chat);
+    const minAnchorIdx = chatRegionStart >= 0 ? chatRegionStart + 1 : 0;
+    const maxAnchorIdx = Math.min(chatRegionEnd - 1, chat.length - 1);
+
+    for (let i = maxAnchorIdx; i >= minAnchorIdx; i--) {
         const content = String(chat[i]?.content || '');
         if (content.includes('<vde_guard_d0>') || content.includes('<vde_style_d2>')) {
             chatAnchorIdx = i;
@@ -751,6 +830,19 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
             }
         }
         if (latestRealSnippet && stripMetaBlocksForAnchor(content).includes(latestRealSnippet)) {
+            chatAnchorIdx = i;
+            break;
+        }
+    }
+
+    // Fallback: pick last real user/assistant turn strictly inside (chatRegionStart, chatRegionEnd)
+    if (chatAnchorIdx < 0 && chatRegionEnd > chatRegionStart + 1) {
+        for (let i = maxAnchorIdx; i >= minAnchorIdx; i--) {
+            const m = chat[i];
+            const role = m?.role;
+            if (role !== 'user' && role !== 'assistant') continue;
+            const c = String(m?.content || '');
+            if (KUNLUN_TAIL_SHELL_RE.test(c) || TOOLCALL_TAIL_RE.test(c) || /🔒\s*框架闭合/.test(c)) continue;
             chatAnchorIdx = i;
             break;
         }
@@ -782,17 +874,29 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
             localReport = scanRes.report;
             const mergedLocalText = [scanRes.constantBlock, scanRes.knowledgeBlock].filter(Boolean).join('\n\n').trim();
             if (mergedLocalText) {
-                // Place inside chatHistory right before the latest turn (exact @D2 sweet spot matching original V9)
-                let d2Pos = chatAnchorIdx >= 0 ? chatAnchorIdx : roughTail.insertIdx;
-                // Step back past any existing <vde_guard_d0> / <vde_style_d2> right at anchor
-                while (d2Pos > 0) {
-                    const prevContent = String(chat[d2Pos - 1]?.content || '');
-                    if (prevContent.includes('<vde_guard_d0>') || prevContent.includes('<vde_style_d2>')) {
+                // Place inside chatHistory at @D2 (stepping back past adjacent inline VDE blocks + at most 1 real chat turn),
+                // strictly clamping d2Pos > chatRegionStart so it NEVER falls outside <conversation_transcript> / <历史记录>
+                const minD2Pos = chatRegionStart >= 0 ? chatRegionStart + 1 : 0;
+                let d2Pos = chatAnchorIdx >= 0 ? chatAnchorIdx : Math.max(minD2Pos, chatRegionEnd);
+                while (d2Pos > minD2Pos) {
+                    const curC = String(chat[d2Pos]?.content || '');
+                    const prevC = String(chat[d2Pos - 1]?.content || '');
+                    if (
+                        curC.includes('<vde_guard_d0>') || curC.includes('<vde_style_d2>') ||
+                        prevC.includes('<vde_guard_d0>') || prevC.includes('<vde_style_d2>')
+                    ) {
                         d2Pos--;
                     } else {
                         break;
                     }
                 }
+                if (d2Pos > minD2Pos) {
+                    const prevRole = chat[d2Pos - 1]?.role;
+                    if (prevRole === 'user' || prevRole === 'assistant') {
+                        d2Pos--;
+                    }
+                }
+                if (d2Pos < minD2Pos) d2Pos = minD2Pos;
                 chat.splice(d2Pos, 0, {
                     role: 'system',
                     content: `<vde_local_worldbook>\n${mergedLocalText}\n</vde_local_worldbook>`,

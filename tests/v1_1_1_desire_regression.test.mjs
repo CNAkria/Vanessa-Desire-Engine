@@ -269,6 +269,7 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         'modules/desire_master_modal.js',
         'tests/v1_2_0_universal_and_presets.test.mjs',
         'tests/v1_4_0_local_fast_engine_and_kunlun_stitch.test.mjs',
+        'tests/v1_4_2_batch1_malignant_fixes.test.mjs',
     ];
     const metaDisclaimerPhrases = ['全员成年', '满18周岁', '满十八周岁', '仅限成年角色', '成年铁律', '18+基准', '全员锚定满18周岁'];
     const slangTerms = ['魔龙', '白水', '隐龙', '性典', '凝嘤嘤', 'Discord'];
@@ -289,7 +290,7 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.4.1');
+    assert.equal(manifest.version, '1.4.2');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
@@ -485,11 +486,11 @@ await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独�
         assert.equal(wbHtml.includes('rescan-wb'), false, 'Built-in 词库 tab must remove rescan-wb button');
         assert.ok(wbHtml.includes('内置主世界书') && wbHtml.includes('15,677'), 'Built-in 词库 tab must display integrated 15,677 status card');
 
-        // V9 baseline reset restores exact 55 clean enabled UIDs (UID 9400 removed in v1.4.0)
+        // V9 baseline reset restores exact 42 clean BG enabled UIDs (non-BG/red-lock pools & UID 9400 excluded in v1.4.2)
         const resetRes = engineMod.DesireEngine.resetToV9Baseline({ immediateSync: true });
         await resetRes.syncPromise;
         const enabledNow = Object.entries(de.uidStates).filter(([, v]) => Boolean(v)).map(([k]) => Number(k));
-        assert.equal(enabledNow.length, 55, 'V9 baseline reset must leave exact 55 clean UIDs enabled');
+        assert.equal(enabledNow.length, 42, 'V9 baseline reset must leave exact 42 clean BG UIDs enabled');
         assert.ok(editCalls.length >= 5);
     } finally {
         globalThis.fetch = prevFetch;

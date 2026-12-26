@@ -1,8 +1,8 @@
-// modules/config.js — Vanessa Desire Engine v1.4.1 (Sigea-world v4.3.4 full shell) core constants & defaults
+// modules/config.js — Vanessa Desire Engine v1.4.2 (Sigea-world v4.3.4 full shell) core constants & defaults
 
 export const EXTENSION_NAME = 'Vanessa-Desire-Engine';
 export const DISPLAY_NAME = '🦋 梵妮莎的欲望引擎';
-export const EXTENSION_VERSION = '1.4.1';
+export const EXTENSION_VERSION = '1.4.2';
 export const CORE_SHELL_VERSION = '4.3.4';
 export const SCHEMA_VERSION = 2;
 export const SETTINGS_KEY = 'vanessa_desire_engine';
