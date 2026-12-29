@@ -4,8 +4,8 @@
   "js": "index.js",
   "css": "style.css",
   "author": "CNAkria",
-  "version": "1.4.3",
-  "description": "梵妮莎的欲望引擎 v1.4.3：升级内置 V1.2 全量主世界书至 22,769 条（215 套文风 + 7,092 条新增擦边穿搭/恋物单品/半脱卡位），本地极速扫描器剥离历史思考块与 IDE 诊断壳，并对最新玩家输入点名玩法词池置顶及池内抽签权重 ×10 强锁前排",
+  "version": "1.4.4",
+  "description": "梵妮莎的欲望引擎 v1.4.4：顶栏图标全通道运行态主题色呼吸联动（覆盖快通道与伴生吐槽/大脑皮层），酒馆插件栏入口升级为玫瑰洋红主题色横条与实时状态胶囊；保留 V1.2 22,769 条内置主世界书与最新输入 ×10 前排置顶",
   "auto_update": true,
   "homePage": "https://github.com/CNAkria/Vanessa-Desire-Engine"
 }

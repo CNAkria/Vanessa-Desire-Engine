@@ -2,6 +2,11 @@
 :root { 
     --l-main: #ff0055;       /* 主题色 (边框/高亮) */
     --l-cyan: #00f3ff;       /* 副色调 */
+    --vde-accent: #ec4899;
+    --vde-accent-strong: #ff4d88;
+    --vde-accent-soft: rgba(236, 72, 153, 0.16);
+    --vde-accent-border: rgba(236, 72, 153, 0.34);
+    --vde-accent-border-strong: rgba(255, 77, 136, 0.54);
     --l-bg: rgba(10, 10, 14, 0.95); /* 面板背景 (保持深色，不瞎眼) */
     --l-bubble-bg: rgba(20, 0, 5, 0.9); /* 气泡背景 */
     --l-text: #ffccdd;       /* 气泡文字颜色 */
@@ -1853,14 +1858,92 @@ div.lilith-chat-ui:hover {
 
 /* ===================== Sigea world additions ===================== */
 
-/* Luker topbar / PC sidebar entry: soft breathing dot while generating */
-#sigea-world-topbar-btn { position: relative; -webkit-touch-callout: none; user-select: none; }
-#sigea-world-topbar-btn.sw-busy::after {
-    content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
-    background: var(--l-main, #ff0055); box-shadow: 0 0 8px var(--l-main, #ff0055);
-    animation: sw-pulse-dot 1.4s ease-in-out infinite;
+/* Luker topbar / PC sidebar entry: full icon theme-color breathing pulse while running */
+#sigea-world-topbar-btn {
+    position: relative;
+    -webkit-touch-callout: none;
+    user-select: none;
+    transition: color 0.18s ease, text-shadow 0.18s ease, opacity 0.18s ease;
+}
+#sigea-world-topbar-btn.sw-busy {
+    color: var(--vde-accent-strong, #ff4d88) !important;
+    text-shadow: 0 0 10px rgba(255, 77, 136, 0.55);
+    animation: sw-topbar-pulse 1.3s ease-in-out infinite;
+}
+@keyframes sw-topbar-pulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
 }
 @keyframes sw-pulse-dot { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.2); } }
+
+/* SillyTavern Extensions Drawer theme-colored bar (aligned with luker-nai-illustrator quick bar) */
+#sigea-world-settings > .inline-drawer-toggle.inline-drawer-header.sw-ext-theme-bar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px;
+    min-height: 42px;
+    padding: 8px 12px !important;
+    margin: 4px 0 8px !important;
+    border-radius: 12px !important;
+    background: linear-gradient(90deg, rgba(236, 72, 153, 0.10), rgba(192, 132, 252, 0.05)), rgba(255, 255, 255, 0.045) !important;
+    border: 1px solid var(--vde-accent-border, rgba(236, 72, 153, 0.34)) !important;
+    color: rgba(253, 242, 247, 0.96) !important;
+    box-sizing: border-box;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+#sigea-world-settings > .inline-drawer-toggle.inline-drawer-header.sw-ext-theme-bar:hover,
+#sigea-world-settings > .inline-drawer-toggle.inline-drawer-header.sw-ext-theme-bar:active {
+    background: linear-gradient(90deg, rgba(236, 72, 153, 0.18), rgba(192, 132, 252, 0.09)), rgba(255, 255, 255, 0.06) !important;
+    border-color: var(--vde-accent-border-strong, rgba(255, 77, 136, 0.54)) !important;
+    box-shadow: 0 4px 16px rgba(236, 72, 153, 0.16);
+}
+#sigea-world-settings .sw-ext-bar-left {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+}
+#sigea-world-settings .sw-ext-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+#sigea-world-settings .sw-ext-bar-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: var(--vde-accent-soft, rgba(236, 72, 153, 0.16));
+    border: 1px solid var(--vde-accent-border, rgba(236, 72, 153, 0.34));
+    color: #f9a8d4;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+#sigea-world-settings .sw-ext-bar-pill.is-busy {
+    background: rgba(255, 77, 136, 0.24);
+    border-color: rgba(255, 77, 136, 0.62);
+    color: #ffe4ef;
+    animation: sw-topbar-pulse 1.3s ease-in-out infinite;
+}
+#sigea-world-settings .sw-ext-bar-pill.is-paused {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: rgba(212, 206, 196, 0.72);
+}
+#sigea-world-settings .sw-ext-bar-icon {
+    color: var(--vde-accent-strong, #ff4d88) !important;
+    font-size: 13px;
+}
 
 /* Clean round orb (decorative rings removed) */
 #lilith-avatar-cn { overflow: hidden; }

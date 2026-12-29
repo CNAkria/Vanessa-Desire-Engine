@@ -1,4 +1,4 @@
-// index.js — Vanessa Desire Engine v1.4.3 (Sigea-world v4.3.4 full shell + Ultra-Fast Local Engine) native ES module entry point
+// index.js — Vanessa Desire Engine v1.4.4 (Sigea-world v4.3.4 full shell + Ultra-Fast Local Engine) native ES module entry point
 
 import { validateState, bootstrapInitialPluginProfile, getSTContext } from './modules/storage.js';
 import { loadSigeaSeed } from './modules/persona.js';
@@ -146,7 +146,7 @@ async function boot() {
                     window.SigeaWorld = apiSurface;
                 }
             }
-            console.log('[Vanessa Desire Engine] v1.4.3 (Sigea shell v4.3.4 + Local Fast Engine) initialized successfully.');
+            console.log('[Vanessa Desire Engine] v1.4.4 (Sigea shell v4.3.4 + Local Fast Engine) initialized successfully.');
             DesireEngine.init().then(() => {
                 DesirePromptComposer.syncDesirePrompts();
                 UIManager.refreshWorldbookStatus?.();

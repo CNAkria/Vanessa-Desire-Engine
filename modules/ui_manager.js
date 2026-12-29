@@ -186,6 +186,8 @@ export const UIManager = {
     builtinFilter: { group: '__all__', query: '' },
     quotedFloorComment: null,
     _customAvatarDraft: '',
+    _busyChannels: new Set(),
+    _fastChannelStatusHandler: null,
 
     async init() {
         if (typeof document === 'undefined') return;
@@ -195,6 +197,13 @@ export const UIManager = {
         await this.mountSettingsDrawer();
         this.bindViewportHandlers();
         this.initAutoLock();
+        if (!this._fastChannelStatusHandler) {
+            this._fastChannelStatusHandler = () => {
+                this.setChannelBusy('fast_channel', FastChannel.inFlightKeys.size > 0);
+            };
+            FastChannel.statusListeners.add(this._fastChannelStatusHandler);
+        }
+        this.setChannelBusy('fast_channel', FastChannel.inFlightKeys.size > 0);
         this.updateUI();
         await this.refreshWorldbookStatus();
     },
@@ -202,6 +211,11 @@ export const UIManager = {
     destroy() {
         if (typeof document === 'undefined') return;
         this.dismissActiveBubble?.();
+        if (this._fastChannelStatusHandler) {
+            FastChannel.statusListeners.delete(this._fastChannelStatusHandler);
+            this._fastChannelStatusHandler = null;
+        }
+        this._busyChannels.clear();
         clearTopStatusSlot('fast_channel');
         clearTopStatusSlot('cortex_comment');
         [containerId, backdropId, 'sigea-world-drawer', 'sigea-world-wand-btn', 'sigea-world-settings', 'lilith-lock-overlay']
@@ -800,6 +814,7 @@ export const UIManager = {
         if (!root) return;
         const ver = root.querySelector('#sw-st-version');
         if (ver) ver.textContent = `v${UpdateManager.localVersion || EXTENSION_VERSION}`;
+        this.syncDrawerSummaryPill();
 
         // Section A: Channel B Companion API & presets
         const presets = Array.isArray(userState.apiPresets) ? userState.apiPresets : [];
@@ -4521,9 +4536,48 @@ export const UIManager = {
         wrapper?.style.setProperty('--l-avatar-size', `${effectiveSize}px`);
     },
 
-    setLoadingState(isLoading) {
-        $id(avatarId)?.classList.toggle('loading', Boolean(isLoading));
-        $id('sigea-world-topbar-btn')?.classList.toggle('sw-busy', Boolean(isLoading));
+    syncDrawerSummaryPill() {
+        const pill = $id('sw-st-drawer-pill');
+        if (!pill) return;
+        const ver = UpdateManager.localVersion || EXTENSION_VERSION;
+        const isBusy = this._busyChannels.size > 0;
+        const de = getDesireState();
+        const isDesireOn = de?.enabled !== false;
+        pill.classList.toggle('is-busy', isBusy);
+        pill.classList.toggle('is-paused', !isBusy && !isDesireOn);
+        if (isBusy) {
+            const hasFc = this._busyChannels.has('fast_channel');
+            const hasAsst = this._busyChannels.has('assistant');
+            pill.textContent = hasFc && hasAsst ? '双通道运行中' : (hasFc ? '快通道运行中' : '伴生运行中');
+        } else {
+            pill.textContent = `${isDesireOn ? '已开启' : '已暂停'} · v${ver}`;
+        }
+    },
+
+    setChannelBusy(channel = 'assistant', isBusy = false) {
+        const key = String(channel || 'assistant');
+        if (isBusy) {
+            this._busyChannels.add(key);
+        } else {
+            this._busyChannels.delete(key);
+        }
+        const anyBusy = this._busyChannels.size > 0;
+        $id(avatarId)?.classList.toggle('loading', anyBusy);
+        const topBtn = $id('sigea-world-topbar-btn');
+        if (topBtn) {
+            topBtn.classList.toggle('sw-busy', anyBusy);
+            if (anyBusy) {
+                topBtn.dataset.busyChannels = Array.from(this._busyChannels).join(',');
+            } else {
+                delete topBtn.dataset.busyChannels;
+            }
+        }
+        this.syncDrawerSummaryPill();
+        return anyBusy;
+    },
+
+    setLoadingState(isLoading, channel = 'assistant') {
+        return this.setChannelBusy(channel, Boolean(isLoading));
     },
 
     showHeaderStatFloat(deltaF = 0, deltaS = 0, customText = '') {
@@ -4573,6 +4627,7 @@ export const UIManager = {
         this.setAvatar();
         this.updateTheme();
         this.updateTitle();
+        this.syncDrawerSummaryPill();
         this.renderFavoritesDock();
         this.renderSeatBar();
         this.restoreChatHistory();
