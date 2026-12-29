@@ -711,23 +711,61 @@ function findChatRegionBounds(chat) {
 }
 
 /**
- * Extract scan corpus for the v1.4.0 local ultra-fast worldbook scanner:
- * Combines the latest `scanDepth` real chat turns PLUS already-triggered Sigea/character lorebook messages
- * from `eventData.chat` prior to chat history (so character outfits/traits trigger erotic details without reverse-polluting character books).
+ * Sanitize historical AI assistant floors before feeding them into the local worldbook scanner:
+ * strips off-stage reasoning/diagnostic/fold blocks (`<!-- [IDE_AST_TRACE] -->`, HTML comments,
+ * `<thinking>/<think>/<thought>` closed or unclosed leading headers, `<details>` folds, and `[FastIO Node:]` lines)
+ * while preserving 100% of real novel prose and dialogue so natural 2-turn relay stays intact.
  */
-function buildLocalScanCorpus(eventChat, chatAnchorIdx, scanDepth = 2) {
+export function sanitizeHistoricalFloorForLocalScan(rawText) {
+    return String(rawText || '')
+        .replace(/<!--\s*\[IDE_AST_TRACE\][\s\S]*?-->/gi, ' ')
+        .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+        .replace(/<(?:thinking|think|thought)\b[^>]*>[\s\S]*?<\/(?:thinking|think|thought)>/gi, ' ')
+        .replace(/^[\s\S]*<\/(?:thought|thinking|think)\s*>/i, ' ')
+        .replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, ' ')
+        .replace(/^[ \t]*\[FastIO Node:[^\r\n]*\][ \t]*\r?\n?/gim, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+function cleanUserMessageForLocalScan(rawText) {
+    return String(rawText || '')
+        .replace(/<vde_[a-z0-9_]+\b[^>]*>[\s\S]*?<\/vde_[a-z0-9_]+>/gi, ' ')
+        .replace(/<\/?vde_[a-z0-9_]+\b[^>]*>/gi, ' ')
+        .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+        .replace(/<\/?(?:user_input|user_message|user|input|content|hidden)\b[^>]*>/gi, ' ')
+        .replace(/【(?:LAST_USER_INPUT|HISTORICAL_USER_INPUT)】/g, ' ')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+/**
+ * Extract scan corpus AND isolated `latestUserText` for the v1.4.3 local ultra-fast worldbook scanner:
+ * - Captures the newest player message within `scanDepth` (stripped of `<vde_*>` / system wrapper shells) as `latestUserText`
+ *   for top-of-pool priority & ×10 candidate weighting;
+ * - Sanitizes all non-player historical AI floors via `sanitizeHistoricalFloorForLocalScan(...)` before pushing into `scanCorpus`;
+ * - Preserves forward one-way scanning over already-triggered Sigea/character lorebook entries prior to `chatAnchorIdx` (max 10,000 chars).
+ */
+export function extractLocalScanInputs(eventChat, chatAnchorIdx, scanDepth = 2) {
     const parts = [];
+    let latestUserText = '';
     const ctx = getSTContext();
     const ctxChat = Array.isArray(ctx?.chat) ? ctx.chat : [];
     const depth = Math.max(1, Math.min(8, parseInt(scanDepth, 10) || 2));
 
-    // 1. Latest N real chat messages (primary trigger signal)
+    // 1. Latest N real chat messages (prefer ctx.chat, fallback to eventChat)
     let collected = 0;
     for (let i = ctxChat.length - 1; i >= 0 && collected < depth; i--) {
         const m = ctxChat[i];
         if (!m || m.is_system) continue;
-        const txt = String(m.mes || '').trim();
+        const isUser = m.is_user === true || m.role === 'user';
+        const raw = String(m.mes ?? m.content ?? '');
+        const txt = isUser ? cleanUserMessageForLocalScan(raw) : sanitizeHistoricalFloorForLocalScan(raw);
         if (!txt) continue;
+        if (isUser && !latestUserText) {
+            latestUserText = txt;
+        }
         parts.push(txt);
         collected++;
     }
@@ -736,8 +774,14 @@ function buildLocalScanCorpus(eventChat, chatAnchorIdx, scanDepth = 2) {
         for (let i = upTo; i >= 0 && collected < depth; i--) {
             const m = eventChat[i];
             if (!m || m.role === 'system') continue;
-            const txt = String(m.content || '').trim();
+            const raw = String(m.content || '');
+            if (KUNLUN_TAIL_SHELL_RE.test(raw) || TOOLCALL_TAIL_RE.test(raw)) continue;
+            const isUser = m.is_user === true || m.role === 'user';
+            const txt = isUser ? cleanUserMessageForLocalScan(raw) : sanitizeHistoricalFloorForLocalScan(raw);
             if (!txt) continue;
+            if (isUser && !latestUserText) {
+                latestUserText = txt;
+            }
             parts.push(txt);
             collected++;
         }
@@ -765,13 +809,24 @@ function buildLocalScanCorpus(eventChat, chatAnchorIdx, scanDepth = 2) {
         }
     }
 
-    return parts.join('\n\n');
+    return {
+        scanCorpus: parts.join('\n\n'),
+        latestUserText,
+    };
+}
+
+/**
+ * Backward-compatible wrapper returning the concatenated local scan corpus string.
+ */
+export function buildLocalScanCorpus(eventChat, chatAnchorIdx, scanDepth = 2) {
+    return extractLocalScanInputs(eventChat, chatAnchorIdx, scanDepth).scanCorpus;
 }
 
 /**
  * Prefill-safe & Kunlun-stitch-aware prompt composer on SillyTavern CHAT_COMPLETION_PROMPT_READY.
  * - Idempotent: strips any prior <vde_active_authority> & <vde_local_worldbook> messages before recalculating.
- * - In v1.4.0 `local_fast` mode: runs 2~10ms local self-scan across 15,677 entries (stratified mutex=1 / 4C inspire=3-pick),
+ * - In v1.4.3 `local_fast` mode: runs 2~10ms local self-scan across 22,769 entries (stratified mutex=1 / 4C inspire=3-pick,
+ *   sanitized historical AI floors, latest user input top-pool & ×10 weighting),
  *   inserts <vde_local_worldbook> cleanly inside chatHistory (@D2 sweet spot matching original V9).
  * - Places explicit overrides (<vde_active_authority>) strictly above `📌 ----以上缝合位置。结尾不动` (or pre-jailbreak/prefill safe boundary)
  *   and strips duplicate <vde_guard_d0>/<vde_style_d2> messages so rules are NEVER sent twice.
@@ -851,7 +906,7 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
     const de = getDesireState();
     const { text: authorityText, coveredUids } = composeActiveAuthorityPromptWithMeta();
 
-    // 3. v1.4.0 Ultra-Fast Local Self-Scan Worldbook Engine (0 API, 2~10ms, injected inside chatHistory @D2)
+    // 3. v1.4.3 Ultra-Fast Local Self-Scan Worldbook Engine (0 API, 2~10ms, injected inside chatHistory @D2)
     let localInjected = false;
     let localInsertIdx = -1;
     let localReport = null;
@@ -861,9 +916,10 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
         isFastIndexReady() &&
         isContentStoreReady()
     ) {
-        const scanCorpus = buildLocalScanCorpus(chat, chatAnchorIdx, de.localScanDepth);
+        const { scanCorpus, latestUserText } = extractLocalScanInputs(chat, chatAnchorIdx, de.localScanDepth);
         const scanRes = scanWorldbookLocal({
             scanCorpus,
+            latestUserText,
             uidStates: de.uidStates || {},
             drawMode: de.localDrawMode || '4c_inspire_3',
             maxTurnEntries: de.localMaxTurnEntries || 14,

@@ -1,4 +1,4 @@
-// modules/desire_worldbook_bridge.js — Built-in 15,677-entry worldbook auto-provisioning, cross-host mount, recursive inspector & offline catalog fallback
+// modules/desire_worldbook_bridge.js — Built-in 22,769-entry worldbook auto-provisioning, cross-host mount, recursive inspector & offline catalog fallback
 
 import { getSTContext, getRequestHeadersSafe, userState, saveState } from './storage.js';
 import { discoverWorldbooks, ensureWorldNamesLoaded, normalizeBookName } from './worldbook_bridge.js';
@@ -18,8 +18,8 @@ import {
 } from './desire_local_scanner.js';
 
 export const BUILTIN_WORLDBOOK_NAME = V10_4_META.builtinBookName || '梵妮莎的欲望引擎_内置主世界书';
-export const BUILTIN_VERSION_TAG = '1.4.0';
-export const BUILTIN_MIN_ENTRIES = 15500;
+export const BUILTIN_VERSION_TAG = '1.4.3';
+export const BUILTIN_MIN_ENTRIES = 22500;
 const BUILTIN_FALLBACK_GZ_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 
 const CACHE_TTL_MS = 60 * 1000;
@@ -186,7 +186,7 @@ export function getDesireWorldbookStatus() {
         offlineBuiltin: isOffline,
         bookName: verifiedBookLoaded ? activeName : (isOffline ? BUILTIN_WORLDBOOK_NAME : ''),
         builtinBookName: BUILTIN_WORLDBOOK_NAME,
-        totalEntries: Number(V10_4_META?.totalEntries) || 15677,
+        totalEntries: Number(V10_4_META?.totalEntries) || 22769,
         configuredBookName: activeName || BUILTIN_WORLDBOOK_NAME,
         manualBookName: manual,
         availableBooks: available,
@@ -337,7 +337,7 @@ function findRawEntryRecord(entries, uid) {
 }
 
 /**
- * Automatically provision or hot-upgrade the 15,677-entry built-in main worldbook into SillyTavern.
+ * Automatically provision or hot-upgrade the 22,769-entry built-in main worldbook into SillyTavern.
  * Preserves user custom disable states within official base UIDs (0..13795, excluding old collided suite range 12800..14500 when upgrading from < 15,500)
  * and gracefully falls back to offline catalog mode in headless sandboxes without throwing.
  */
@@ -345,6 +345,7 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
     const existingBuiltin = await fetchDesireWorldbook(BUILTIN_WORLDBOOK_NAME, { forceRefresh: force }).catch(() => null);
     const existingCount = existingBuiltin?.entries ? Object.keys(existingBuiltin.entries).length : 0;
     const existingVer = existingBuiltin?.extensions?.vde_builtin_version || '';
+    const isUpgradingFromCollidedLegacy = existingCount > 0 && existingCount < 15500;
     const isUpgradingFromLegacyCount = existingCount > 0 && existingCount < BUILTIN_MIN_ENTRIES;
     const isHotUpgrade = existingCount > 0 && (isUpgradingFromLegacyCount || existingVer !== BUILTIN_VERSION_TAG);
 
@@ -368,13 +369,13 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
                 const rawText = await new Response(decompressed).text();
                 const parsed = JSON.parse(rawText);
                 if (parsed && typeof parsed === 'object' && parsed.entries && typeof parsed.entries === 'object') {
-                    // 1. Preserve existing user custom disable flags in 0..13795 (cleaning collided 12800..14500 on legacy upgrade)
+                    // 1. Preserve existing user custom disable flags in 0..13795 (cleaning collided 12800..14500 on legacy <15500 upgrade)
                     if (existingBuiltin?.entries) {
                         for (const [k, oldRec] of Object.entries(existingBuiltin.entries)) {
                             if (!oldRec || typeof oldRec !== 'object') continue;
                             const uidNum = Number.isFinite(Number(oldRec.uid)) ? Number(oldRec.uid) : Number(k);
                             if (!Number.isFinite(uidNum) || uidNum < 0 || uidNum > 13795) continue;
-                            if (isUpgradingFromLegacyCount && uidNum >= 12800 && uidNum <= 14500) continue;
+                            if (isUpgradingFromCollidedLegacy && uidNum >= 12800 && uidNum <= 14500) continue;
                             const found = findRawEntryRecord(parsed.entries, uidNum);
                             if (found && found.entry) {
                                 found.entry.disable = Boolean(oldRec.disable);
@@ -382,10 +383,10 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
                         }
                     }
 
-                    // 2. Clean obsolete collided suite UIDs (12800..13999) from uidStates on legacy hot-upgrade, then sync uidStates
+                    // 2. Clean obsolete collided suite UIDs (12800..13999) from uidStates on legacy <15500 hot-upgrade, then sync uidStates
                     const uidStates = userState.desireEngine?.uidStates;
                     if (uidStates && typeof uidStates === 'object') {
-                        if (isUpgradingFromLegacyCount) {
+                        if (isUpgradingFromCollidedLegacy) {
                             for (const uidStr of Object.keys(uidStates)) {
                                 const u = Number(uidStr);
                                 if (u >= 12800 && u <= 14500) {
@@ -396,7 +397,7 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
                         }
                         for (const [uidStr, enabled] of Object.entries(uidStates)) {
                             const uidNum = Number(uidStr);
-                            if (isUpgradingFromLegacyCount && uidNum >= 12800 && uidNum <= 14500) continue;
+                            if (isUpgradingFromCollidedLegacy && uidNum >= 12800 && uidNum <= 14500) continue;
                             const found = findRawEntryRecord(parsed.entries, uidNum);
                             if (found && found.entry) {
                                 found.entry.disable = !Boolean(enabled);
@@ -475,7 +476,7 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
     }
 
     offlineBuiltinMode = true;
-    return { ok: true, provisioned: false, upgraded: false, offlineBuiltin: true, bookName: BUILTIN_WORLDBOOK_NAME, entryCount: Number(V10_4_META?.totalEntries) || 15677 };
+    return { ok: true, provisioned: false, upgraded: false, offlineBuiltin: true, bookName: BUILTIN_WORLDBOOK_NAME, entryCount: Number(V10_4_META?.totalEntries) || 22769 };
 }
 
 /**

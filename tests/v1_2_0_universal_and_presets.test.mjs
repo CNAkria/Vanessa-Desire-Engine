@@ -479,10 +479,10 @@ await runGate(3, '跨宿主内置世界书热升级 (14,209→15,677)、双路�
         wbBridgeMod.clearDesireWorldbookCache({ resetBinding: true });
         const prov = await wbBridgeMod.ensureBuiltinWorldbookProvisioned({ force: true });
         assert.equal(prov.ok, true);
-        assert.ok(seenGzUrl.includes('?v=1.4.0'), `Builtin gz URL must carry cache-busting ?v=1.4.0, got ${seenGzUrl}`);
+        assert.ok(seenGzUrl.includes('?v=1.4.3'), `Builtin gz URL must carry cache-busting ?v=1.4.3, got ${seenGzUrl}`);
         assert.equal(seenGzCache, 'no-store', 'Builtin gz fetch must specify cache: no-store');
         assert.equal(prov.upgraded, true, 'Old 14,209-entry book MUST trigger automatic hot-upgrade');
-        assert.equal(Object.keys(hostBook.entries).length, 15677, 'Upgraded host book MUST contain exact 15,677 entries');
+        assert.equal(Object.keys(hostBook.entries).length, 22769, 'Upgraded host book MUST contain exact 22,769 entries');
         assert.equal(hostBook.entries['100'].disable, false, 'Hot-upgrade MUST preserve user custom disable state inside 0..12799');
         assert.ok(hostBook.entries['14003'], 'Hot-upgrade MUST include re-indexed 14000+ suite entries');
 

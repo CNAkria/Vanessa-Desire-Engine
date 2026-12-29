@@ -1,4 +1,4 @@
-// index.js — Vanessa Desire Engine v1.4.0 (Sigea-world v4.3.3 full shell + Ultra-Fast Local Engine) native ES module entry point
+// index.js — Vanessa Desire Engine v1.4.3 (Sigea-world v4.3.4 full shell + Ultra-Fast Local Engine) native ES module entry point
 
 import { validateState, bootstrapInitialPluginProfile, getSTContext } from './modules/storage.js';
 import { loadSigeaSeed } from './modules/persona.js';
@@ -83,7 +83,7 @@ async function boot() {
                 onOpenPanelTab: (tab) => UIManager.openDesireTab(tab),
                 onOpenPrimaryTab: (tab) => UIManager.openPrimaryTab(tab),
             });
-            // Initialize DesireEngine state synchronously (0ms UI mount), then provision/sync 15,677-entry built-in worldbook asynchronously in background
+            // Initialize DesireEngine state synchronously (0ms UI mount), then provision/sync 22,769-entry built-in worldbook asynchronously in background
             DesirePromptComposer.syncDesirePrompts();
 
             EntityManager.assistant = assistantManager;
@@ -146,7 +146,7 @@ async function boot() {
                     window.SigeaWorld = apiSurface;
                 }
             }
-            console.log('[Vanessa Desire Engine] v1.4.0 (Sigea shell v4.3.3 + Local Fast Engine) initialized successfully.');
+            console.log('[Vanessa Desire Engine] v1.4.3 (Sigea shell v4.3.4 + Local Fast Engine) initialized successfully.');
             DesireEngine.init().then(() => {
                 DesirePromptComposer.syncDesirePrompts();
                 UIManager.refreshWorldbookStatus?.();

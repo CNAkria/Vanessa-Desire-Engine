@@ -344,7 +344,7 @@ function renderControlSection(de, sectionId) {
         const drawMode = de.localDrawMode === 'v9_stable_1' ? 'v9_stable_1' : '4c_inspire_3';
         const maxEnt = Number(de.localMaxTurnEntries) || 14;
         const scanDepth = Number(de.localScanDepth) || 2;
-        const fastStats = DesireEngine.getFastIndexStats?.() || { ready: false, totalEntries: 15677 };
+        const fastStats = DesireEngine.getFastIndexStats?.() || { ready: false, totalEntries: 22769 };
         const scanRep = DesireEngine.getLocalScanReport?.() || null;
         const wiHealth = inspectHostWorldInfoEngine();
         const maleOn = DesireEngine.isUidEnabled(9404);
@@ -414,7 +414,7 @@ function renderControlSection(de, sectionId) {
                     <button type="button" class="vde-seg-btn${engineMode === 'native_worldbook' ? ' is-on' : ''}" data-vde-act="set-wb-engine-mode" data-val="native_worldbook">📚 酒馆原生世界书</button>
                 </div>
                 <div class="vde-hint-line">${engineMode === 'local_fast'
-                    ? '自动卸下 70MB 原生大书告别手机卡顿；内存毫秒级自扫 15,677 条并自动正向兼容角色卡世界书，精准插在聊天 @D2 与昆仑缝合锚点前'
+                    ? '自动卸下 70MB 原生大书告别手机卡顿；内存毫秒级自扫 22,769 条并自动正向兼容角色卡世界书，精准插在聊天 @D2 与昆仑缝合锚点前'
                     : '兼容模式：由酒馆原生世界书引擎全量扫描 70MB 内置大书（支持在酒馆原生世界书列表查看）'}</div>
 
                 ${engineMode === 'local_fast' ? `
@@ -2109,7 +2109,7 @@ export function renderStandaloneAchievementsHtml() {
     `;
 }
 
-// ==================== Standalone Primary Page: 词库 (#page-worldbook — 15,677 Built-in Worldbook Browser) ====================
+// ==================== Standalone Primary Page: 词库 (#page-worldbook — 22,769 Built-in Worldbook Browser) ====================
 
 function renderEntryReaderView() {
     const e = localUi.editorEntry;
@@ -2158,7 +2158,7 @@ export function renderStandaloneWorldbookHtml() {
     }
 
     const wb = getDesireWorldbookStatus();
-    const totalCountText = Number(V10_4_META?.totalEntries || wb.totalEntries || 15677).toLocaleString('en-US');
+    const totalCountText = Number(V10_4_META?.totalEntries || wb.totalEntries || 22769).toLocaleString('en-US');
     const masterOn = de.engineMasterEnabled !== false;
     const statusBadge = wb.linked ? '真实酒馆已自动同步' : '内置离线直连';
     const wbRes = localUi.wbListResult;
@@ -2928,12 +2928,12 @@ export const DesireWorkspace = {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.0.json';
+                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.3.json';
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 4000);
-                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.0.json', showToast);
+                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.3.json', showToast);
                 } catch (err) {
                     this.showLocalToast(root, `浏览器导出受限：${err?.message || '未知错误'}`, showToast);
                 }

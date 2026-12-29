@@ -1,11 +1,11 @@
-// modules/desire_local_scanner.js — Vanessa Desire Engine v1.4.0 Ultra-Fast Local Worldbook Engine
-// 0-API, 2~5ms in-memory scanning over all 15,677 entries with deduplicated secondary regex evaluation,
-// L1/L2 relay gate resolution, stratified pool sampling (mutex=1, 4C inspire=1~3), V9 core priority,
-// global per-turn entry/char caps, and rich hit-report telemetry.
+// modules/desire_local_scanner.js — Vanessa Desire Engine v1.4.3 Ultra-Fast Local Worldbook Engine
+// 0-API, 2~5ms in-memory scanning over all 22,769 entries with deduplicated secondary regex evaluation,
+// L1/L2 relay gate resolution, stratified pool sampling (mutex=1, 4C inspire=1~3), latest-user priority & ×10 boost,
+// V9 core priority, global per-turn entry/char caps, and rich hit-report telemetry.
 
 import { getSTContext } from './storage.js';
 
-export const FAST_INDEX_VERSION = '1.4.0';
+export const FAST_INDEX_VERSION = '1.4.3';
 const FAST_INDEX_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vde_fast_index.json.gz';
 const FULL_BOOK_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 
@@ -146,7 +146,7 @@ function parseRegexString(raw) {
 /**
  * Compile fast index once into high-speed matcher structures:
  * 1. Deduplicates identical giant secondary regexes into ONE compiled base regex + O(1) L2 token check;
- * 2. Builds an inverted 2-char prefix index for primary substring keys so scanning 15,677 entries
+ * 2. Builds an inverted 2-char prefix index for primary substring keys so scanning 22,769 entries
  *    takes ~2-5ms (O(corpusLen) instead of O(60,000 * corpusLen)).
  */
 function buildCompiledIndex(rawIdx) {
@@ -452,20 +452,20 @@ function resolveActiveGateTokens(idx, uidStates) {
     return activeTokens;
 }
 
-function weightedPickWithoutReplacement(candidates, count, rng = Math.random) {
+function weightedPickWithoutReplacement(candidates, count, rng = Math.random, latestHitUids = null) {
     const pool = [...candidates];
     const picked = [];
     const target = Math.min(count, pool.length);
     for (let k = 0; k < target; k++) {
         let totalW = 0;
         for (const c of pool) {
-            const w = Math.max(1, c.groupWeight) * (c.v9Core ? 1.35 : 1.0);
+            const w = Math.max(1, c.groupWeight) * (c.v9Core ? 1.35 : 1.0) * (latestHitUids && latestHitUids.has(c.uid) ? 10.0 : 1.0);
             totalW += w;
         }
         let r = rng() * totalW;
         let chosenIdx = pool.length - 1;
         for (let i = 0; i < pool.length; i++) {
-            const w = Math.max(1, pool[i].groupWeight) * (pool[i].v9Core ? 1.35 : 1.0);
+            const w = Math.max(1, pool[i].groupWeight) * (pool[i].v9Core ? 1.35 : 1.0) * (latestHitUids && latestHitUids.has(pool[i].uid) ? 10.0 : 1.0);
             r -= w;
             if (r <= 0) {
                 chosenIdx = i;
@@ -479,10 +479,11 @@ function weightedPickWithoutReplacement(candidates, count, rng = Math.random) {
 }
 
 /**
- * Execute an ultra-fast 0-API local scan across all 15,677 entries against recent chat + active Sigea lore.
+ * Execute an ultra-fast 0-API local scan across all 22,769 entries against recent chat + active Sigea lore.
  *
  * @param {object} opts
  * @param {string} opts.scanCorpus - Recent chat floors + already-triggered Sigea character lorebook text
+ * @param {string} [opts.latestUserText=''] - Isolated net text of the latest player message for top-pool priority & ×10 draw boost
  * @param {object} opts.uidStates - DesireEngine uidStates map
  * @param {string} [opts.drawMode='4c_inspire_3'] - 'v9_stable_1' | '4c_inspire_3'
  * @param {number} [opts.maxTurnEntries=12] - Global hard cap on non-constant entries per turn
@@ -493,6 +494,7 @@ function weightedPickWithoutReplacement(candidates, count, rng = Math.random) {
  */
 export function scanWorldbookLocal({
     scanCorpus = '',
+    latestUserText = '',
     uidStates = {},
     drawMode = '4c_inspire_3',
     maxTurnEntries = 12,
@@ -515,10 +517,31 @@ export function scanWorldbookLocal({
     }
 
     const idx = compiledIndex;
-    const corpus = String(scanCorpus || '');
+    const latestUserClean = String(latestUserText || '').trim();
+    const latestUserLow = latestUserClean.toLowerCase();
+    const rawCorpus = String(scanCorpus || '');
+    const corpus = latestUserClean && !rawCorpus.includes(latestUserClean)
+        ? (rawCorpus ? `${rawCorpus}\n\n${latestUserClean}` : latestUserClean)
+        : rawCorpus;
     const corpusLow = corpus.toLowerCase();
     const excludeSet = new Set(Array.isArray(excludeUids) ? excludeUids.map(Number) : (excludeUids instanceof Set ? [...excludeUids].map(Number) : []));
     const activeTokens = resolveActiveGateTokens(idx, uidStates);
+    const latestHitUids = new Set();
+
+    const matchesLatestUserPrimary = (item) => {
+        if (!latestUserClean) return false;
+        for (let k = 0; k < item.compiledKeys.length; k++) {
+            const ck = item.compiledKeys[k];
+            if (ck.kind === 'substr') {
+                if (ck.low.length > 0 && latestUserLow.includes(ck.low)) return true;
+            } else if (ck.kind === 'regex') {
+                if (ck.re.test(latestUserClean)) return true;
+            } else if (ck.kind === 'regex_token') {
+                if (activeTokens.has(ck.reqTok) && ck.re.test(latestUserClean)) return true;
+            }
+        }
+        return false;
+    };
 
     // Per-turn memoization caches for shared base regexes & secondary matchers
     const baseEvalCache = new Int8Array(idx.sharedBaseRegexes.length).fill(-1);
@@ -607,7 +630,7 @@ export function scanWorldbookLocal({
     }
     constantHits.sort((a, b) => b.order - a.order);
 
-    // 2. Inverted-index primary key scan in O(corpusLen) (~2-5ms across 15,677 entries!)
+    // 2. Inverted-index primary key scan in O(corpusLen) (~2-5ms across 22,769 entries!)
     const seenPrimary = new Uint8Array(idx.entries.length);
     const primaryHitEntries = [];
     const markPrimaryHit = (list) => {
@@ -685,6 +708,10 @@ export function scanWorldbookLocal({
         if (!isGroupAllowedByMasterGates(item.group)) continue;
         if (!matchSecondaryRule(item)) continue;
 
+        if (latestUserClean && matchesLatestUserPrimary(item)) {
+            latestHitUids.add(item.uid);
+        }
+
         totalMatchedCandidates++;
         const grpKey = item.group || `__ungrouped_${item.uid}`;
         let list = matchedByGroup.get(grpKey);
@@ -716,27 +743,45 @@ export function scanWorldbookLocal({
         const isMutex = idx.mutexSet.has(grpName) || grpName.startsWith('__ungrouped_');
         let bestOrder = 0;
         let hasV9 = false;
+        let latestHitCount = 0;
         for (const c of cands) {
             if (c.order > bestOrder) bestOrder = c.order;
             if (c.v9Core) hasV9 = true;
+            if (latestHitUids.has(c.uid)) latestHitCount++;
         }
+        const hasLatestUserHit = latestHitCount > 0;
         const isPrimaryMutex = PRIMARY_MUTEX_PRIORITY.has(grpName);
         const isOutline = grpName.startsWith('mid_outline_') || grpName.startsWith('mid_core_') || grpName.startsWith('__ungrouped_');
-        const b = { grpName, isMutex, isPrimaryMutex, isOutline, cands, bestOrder, hasV9, tieBreak: rng() };
+        const b = {
+            grpName,
+            isMutex,
+            isPrimaryMutex,
+            isOutline,
+            hasLatestUserHit,
+            latestHitCount,
+            cands,
+            bestOrder,
+            hasV9,
+            tieBreak: rng(),
+        };
         if (isMutex) mutexBundles.push(b);
         else inspireBundles.push(b);
     }
 
     mutexBundles.sort((a, b) => {
-        if (a.isPrimaryMutex !== b.isPrimaryMutex) return a.isPrimaryMutex ? -1 : 1;
         if (a.isOutline !== b.isOutline) return a.isOutline ? 1 : -1;
+        if (a.hasLatestUserHit !== b.hasLatestUserHit) return a.hasLatestUserHit ? -1 : 1;
+        if (a.isPrimaryMutex !== b.isPrimaryMutex) return a.isPrimaryMutex ? -1 : 1;
         if (a.hasV9 !== b.hasV9) return a.hasV9 ? -1 : 1;
         if (b.bestOrder !== a.bestOrder) return b.bestOrder - a.bestOrder;
+        if (b.latestHitCount !== a.latestHitCount) return b.latestHitCount - a.latestHitCount;
         return a.tieBreak - b.tieBreak;
     });
     inspireBundles.sort((a, b) => {
+        if (a.hasLatestUserHit !== b.hasLatestUserHit) return a.hasLatestUserHit ? -1 : 1;
         if (a.hasV9 !== b.hasV9) return a.hasV9 ? -1 : 1;
         if (b.bestOrder !== a.bestOrder) return b.bestOrder - a.bestOrder;
+        if (b.latestHitCount !== a.latestHitCount) return b.latestHitCount - a.latestHitCount;
         return a.tieBreak - b.tieBreak;
     });
 
@@ -751,11 +796,11 @@ export function scanWorldbookLocal({
     const selectedNonConst = [];
     let usedChars = 0;
 
-    // 4a. Pick strictly 1 from top mutex pools (outfits/positions/voices first, outlines last)
+    // 4a. Pick strictly 1 from top mutex pools (latest user hits first, outfits/positions/voices next, outlines last)
     for (let i = 0; i < mutexBundles.length && mutexPicks.length < mutexEntryCap; i++) {
         const b = mutexBundles[i];
         if (selectedNonConst.length >= hardEntryCap || usedChars >= mutexCharCap) break;
-        const chosen = weightedPickWithoutReplacement(b.cands, 1, rng);
+        const chosen = weightedPickWithoutReplacement(b.cands, 1, rng, latestHitUids);
         const item = chosen[0];
         if (!item) continue;
         const txt = getLocalEntryContentSync(item.uid, localOverrides);
@@ -772,6 +817,7 @@ export function scanWorldbookLocal({
             comment: item.comment,
             charLen: len,
             v9Core: item.v9Core,
+            hitLatestUser: latestHitUids.has(item.uid),
         });
     }
 
@@ -782,7 +828,7 @@ export function scanWorldbookLocal({
         const remainingSlots = hardEntryCap - selectedNonConst.length;
         const drawCount = Math.min(inspireQuota, remainingSlots, b.cands.length);
         if (drawCount <= 0) continue;
-        const chosen = weightedPickWithoutReplacement(b.cands, drawCount, rng);
+        const chosen = weightedPickWithoutReplacement(b.cands, drawCount, rng, latestHitUids);
         const acceptedForPool = [];
         for (const item of chosen) {
             const txt = getLocalEntryContentSync(item.uid, localOverrides);
@@ -796,6 +842,7 @@ export function scanWorldbookLocal({
                 comment: item.comment,
                 charLen: len,
                 v9Core: item.v9Core,
+                hitLatestUser: latestHitUids.has(item.uid),
             });
         }
         if (acceptedForPool.length > 0) {
@@ -803,6 +850,7 @@ export function scanWorldbookLocal({
                 group: b.grpName,
                 groupLabel: GROUP_DISPLAY_LABELS[b.grpName] || b.grpName,
                 poolSize: b.cands.length,
+                hasLatestUserHit: b.hasLatestUserHit,
                 picked: acceptedForPool,
             });
         }
@@ -878,6 +926,7 @@ export function scanWorldbookLocal({
         constantItems: constantItemsReport,
         mutexPicks,
         inspirePicks,
+        latestUserBoostedGroups: groupBundles.filter(b => b.hasLatestUserHit).map(b => b.grpName),
         anchorSummary: '',
     };
     lastLocalScanReport = report;
@@ -893,7 +942,7 @@ export function scanWorldbookLocal({
 }
 
 /**
- * Search/browse all 15,677 entries instantly in memory via fastIndex + contentStore (0ms UI Lexicon).
+ * Search/browse all 22,769 entries instantly in memory via fastIndex + contentStore (0ms UI Lexicon).
  */
 export function queryLocalLexiconEntries({ keyword = '', uidFilter = null, onlyEnabled = false, uidStates = {}, localOverrides = null, limit = 60, offset = 0 } = {}) {
     if (!compiledIndex) return { total: 0, items: [] };

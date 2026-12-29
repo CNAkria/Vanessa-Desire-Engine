@@ -16,8 +16,8 @@ export const V10_4_META = {
     "色情指导世界书_通用全量版_v10"
   ],
   "sha256": "54279233e40897ed997e16e30d9db71a387dd604e784d8f2f5c07db484d2783c",
-  "totalEntries": 15677,
-  "proseStylesCount": 163,
+  "totalEntries": 22769,
+  "proseStylesCount": 215,
   "suitesCount": 32
 };
 
@@ -212,7 +212,1402 @@ export const PROSE_STYLE_FOLDERS = [
   }
 ];
 
-export const PROSE_STYLES = [{"uid":4,"label":"NTRChef·慢火渗透与生理背叛","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":5,"label":"NTRChef·借口崩塌纪实文风","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":6,"label":"全镜头色情滤镜与高密肉体淫语","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":7,"label":"重度肉感物化旁白与着衣人设双轨体","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":8,"label":"人设语态·冷傲SM女王","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":9,"label":"人设语态·控场腹黑女主","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":10,"label":"人设语态·绿帽主","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":11,"label":"人设语态·温婉背德妻子","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":12,"label":"人设语态·铁腕强势妻主","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":13,"label":"人设语态·宠溺压迫年上姐姐","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":14,"label":"人设语态·四爱女主","folder":"folder_g_manga_director","orientalOnly":false},{"uid":15,"label":"人设语态·温柔掌控型妈妈","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":16,"label":"人设语态·黑心妈妈","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":17,"label":"人设语态·野妈","folder":"folder_g_manga_director","orientalOnly":false},{"uid":18,"label":"人设语态·街头太妹","folder":"folder_g_manga_director","orientalOnly":false},{"uid":19,"label":"人设语态·精神小妹","folder":"folder_g_manga_director","orientalOnly":false},{"uid":20,"label":"Moncheri·扶她神明统治双面","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":21,"label":"Moncheri·胶肤窒裹伪身风","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":22,"label":"Moncheri·异国重塑臣服风","folder":"folder_a_slowburn","orientalOnly":false},{"uid":23,"label":"Moncheri·冷艳支配锁精风","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":24,"label":"Moncheri·熟妇极性反差风","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":25,"label":"Moncheri·背德夺权风","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":26,"label":"Moncheri·系统规训侵蚀风","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":27,"label":"Moncheri·雌堕伪娘魔魅纯爱","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":28,"label":"慢火黏膜官能与办公寸止风","folder":"folder_a_slowburn","orientalOnly":false},{"uid":29,"label":"心理撕裂与催眠认知改写风","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":30,"label":"Moncheri·古风女帝朝堂重装","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":31,"label":"Moncheri·禁欲教授双面破防","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":32,"label":"Moncheri·麻将桌下隐奸暗涌","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":33,"label":"Moncheri·豪门母女雌竞沉沦","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":34,"label":"甜宠斯巴达双轨催眠与吮吸恶堕风","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":35,"label":"极细密慢火官能与神圣触手泌乳风","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":36,"label":"西幻圣堂反差与流体异化官能风","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":37,"label":"精密气味解剖与身份滑落写实流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":38,"label":"清醒败北与足袜心理解剖流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":39,"label":"冷镜高阶跌落与微距崩坏体","folder":"folder_a_slowburn","orientalOnly":false},{"uid":40,"label":"圣母笑脸与脏欲反差凌辱流","folder":"folder_a_slowburn","orientalOnly":false},{"uid":41,"label":"冷光溺杀与心理寸止流","folder":"folder_a_slowburn","orientalOnly":false},{"uid":42,"label":"冷嘲雌竞与微距感官解剖流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":43,"label":"气味洗脑与阶层崩塌工笔流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":44,"label":"气味层级与体面崩塌双轨实写流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":45,"label":"气味感官浸润与身份剥皮流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":46,"label":"着衣气味落差与密闭静音压迫流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":47,"label":"精密压迫感官窒息流","folder":"folder_a_slowburn","orientalOnly":false},{"uid":48,"label":"微距解剖与尊严拆解反差笔法","folder":"folder_a_slowburn","orientalOnly":false},{"uid":49,"label":"零度镜头×间接引语吐槽破防体","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":50,"label":"冷意识解剖写实与欲望投射白描风","folder":"folder_a_slowburn","orientalOnly":false},{"uid":51,"label":"高黏度直球官能与贴耳私语风","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":52,"label":"黏腻凝视分镜与波浪打桩叙事协议","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":53,"label":"阴翳恋物慢镜与纯行为潜台词协议","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":54,"label":"焖熟肉感凝视与旁白物化双轨风","folder":"folder_a_slowburn","orientalOnly":false},{"uid":55,"label":"冷意识白描反讽与日常ASMR风","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":56,"label":"零度实证与电竞镜头反八股文风","folder":"folder_a_slowburn","orientalOnly":false},{"uid":57,"label":"智性冷幽默与闲谈日常嵌入情色风","folder":"folder_a_slowburn","orientalOnly":false},{"uid":58,"label":"焖熟肉衣一体与损友冷吐槽官能风","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":59,"label":"锐痛告解与生理投射暗黑迷恋风","folder":"folder_a_slowburn","orientalOnly":false},{"uid":60,"label":"慢火生活流越界与剥洋葱借口叙事","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":61,"label":"慢火日常渗透与借口背离心理折磨","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":62,"label":"日常空间侵蚀与借口剥皮慢火背德","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":63,"label":"权威褒奖破防与伪赋权圈养夺爱","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":64,"label":"美式都市背德与松弛越界心理写实","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":65,"label":"职场阶级倒转与嗅觉金钱成瘾实录","folder":"folder_a_slowburn","orientalOnly":false},{"uid":66,"label":"冷峻克制破防与浓稠体液微距笔法","folder":"folder_a_slowburn","orientalOnly":false},{"uid":67,"label":"傲骨剥甲合理化臣服·鞋袜体液笔法","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":68,"label":"硬汉卧底与亡妻镜像渐进雌堕流","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":69,"label":"契约冷感解构与气味羞辱慢刀流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":70,"label":"冷感气味降维侵蚀与贡奴心理坍缩","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":71,"label":"高密体液解剖与绿帽共谋戏谑笔法","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":72,"label":"日常器物恋足与冷淡慢火驯犬风","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":73,"label":"仰视足靴压迫×唾液倒数羞辱直击","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":74,"label":"婚床隔离双标×杀气说教感官解剖","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":75,"label":"镜面折光与恒速机械感官解剖流","folder":"folder_a_slowburn","orientalOnly":false},{"uid":76,"label":"第一视角仰视×器物声学微距实录","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":77,"label":"微距解剖播报与黑心母性败犬降维","folder":"folder_a_slowburn","orientalOnly":false},{"uid":78,"label":"日常冷感物件特写与漫不经心碾压","folder":"folder_a_slowburn","orientalOnly":false},{"uid":79,"label":"外媚内虐双标野妈与绿帽仰视纪实","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":80,"label":"街头冷感直白羞辱与声画微距纪实","folder":"folder_a_slowburn","orientalOnly":false},{"uid":4066,"label":"Moncheri①·扶她女皇神权溺爱","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":4067,"label":"Moncheri②·多层胶肤伪身替代","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":4068,"label":"Moncheri③·体型碾压女团雌堕","folder":"folder_a_slowburn","orientalOnly":false},{"uid":4069,"label":"Moncheri④·冷傲女帝锁精训犬","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":4070,"label":"Moncheri⑤·端庄熟母总裁失守","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":4071,"label":"Moncheri⑥·绿公献妻雌堕夺位","folder":"folder_a_slowburn","orientalOnly":false},{"uid":4072,"label":"Moncheri⑦·契约强制常识改写","folder":"folder_a_slowburn","orientalOnly":false},{"uid":4073,"label":"Moncheri⑧·伪娘雌堕异种沉沦","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":4106,"label":"ASMR优越感实况播报音声体","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":4107,"label":"上标潜台词反差与低贞操日常官能体","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":4108,"label":"多体型人格×三级堕落动态肉感体","folder":"folder_a_slowburn","orientalOnly":false},{"uid":4109,"label":"粗俗直白雌性倒贴与感官轰炸色鬼体","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":5376,"label":"即堕母猪2.0·高密雌畜崩坏引擎","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":5377,"label":"低贞操日常化·温馨下品无样工口","folder":"folder_a_slowburn","orientalOnly":false},{"uid":5378,"label":"狂野献媚淫语与母畜宠溺反差体","folder":"folder_a_slowburn","orientalOnly":false},{"uid":5379,"label":"写实生理阻尼与渐进唤起指导V7","folder":"folder_a_slowburn","orientalOnly":false},{"uid":5380,"label":"世情白话艳情体·明清话本风韵","folder":"folder_a_slowburn","orientalOnly":true},{"uid":5381,"label":"冷感物化畜化旁白与词汇强制轮换","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":9416,"label":"温柔舒缓慢热与清醒五感交融风","folder":"folder_a_slowburn","orientalOnly":false},{"uid":10363,"label":"雄性配种凝视与焖熟肉瀑打桩叙事","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":10445,"label":"重肉感脂腻叠词母系甜毒贬损与礼教反讽文风","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":10457,"label":"甜腻雌焖肥熟骚话与双极贬宠洗脑文风","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":10492,"label":"焖熟脂肉长定语堆叠与甜腻母畜羞辱催精文风","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":10513,"label":"重腻雌熟肉感堆叠与甜腻贬损雌服催眠导演文风","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":11063,"label":"零度感官白描与英雄恶堕认知重组引擎","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":12325,"label":"法医临床冷感观测与生理数据实录文风","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12332,"label":"壁炉暖光居家缠绵与高安全感纯爱肉欲文风","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12335,"label":"刀锋剃骨派·零修饰生理实录与冷硬留白引擎","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":12338,"label":"午夜都市哥特·天鹅绒威胁与掠食礼仪引擎","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12364,"label":"残酷战损求生与泥血灰烬性爱导演引擎","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12369,"label":"克制悬臂留白与身体几何潜台词导演引擎","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12374,"label":"高唤醒感官沉浸与情欲告白导演引擎","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12383,"label":"哥特挽歌·皮下骨骼温差与向死炽热肉身叙事","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12389,"label":"黑色霓虹冷硬派·雨夜烟熏与蛇蝎危险沉沦引擎","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":12403,"label":"偏执病娇凝视与感官档案窒息叙事","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12409,"label":"雨后初霁潮湿感官与慢热解冻纯爱叙事","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12414,"label":"存在主义现象学肉体边界与孤岛求索叙事","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12415,"label":"皮下热梯度与六维通感触觉测绘引擎","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12418,"label":"暗夜捕食者巡游诱捕与清醒献颈引擎","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12439,"label":"无刹车超限里番狂气过载叙事引擎","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":12447,"label":"剧情皆前戏·弱点爆破与挑逗沉沦叙事引擎","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":12455,"label":"胸骨闷痛·半句吞咽与致命温存虐恋撕裂导演引擎","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12457,"label":"紧贴视角·慢热煎熬与暗恋凝视同人质感导演引擎","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12459,"label":"荒诞错位·连环圆谎与冷面反差喜剧导演引擎","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":12461,"label":"零退缩黑暗侵蚀·幽闭宿命与创伤实录导演引擎","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12463,"label":"奢靡情欲文学·六成蓄势延迟与多音节坍缩引擎","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12466,"label":"烟火甜宠·慢吸气节奏与居家贴肤温存导演引擎","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":12468,"label":"史诗奇幻·血脉誓约重负与阶层语域导演引擎","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":12471,"label":"铁石冷雨中世纪·封建礼教重压与粗粝肉感引擎","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":12473,"label":"暮色余烬·旧物沉积与旧情难追惆怅美学导演引擎","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12486,"label":"冷硬留白短句与眼神失守的极简情欲刀锋","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12489,"label":"琐碎闲聊高压蓄力与恋物特写导演镜头","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":12490,"label":"脏写实生理切片·洗脑守则与循环重口文风","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":12497,"label":"雪夜镜影·滴水短句留白与色块物哀情欲流","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":12499,"label":"午夜黑胶·家务仪式与冷感疏离情欲流","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":12504,"label":"荒诞几何·数理直白解剖与冷幽默反禁欲流","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":12506,"label":"胭脂腐艳·丝绸淤痕与戏腔宿命颓靡情欲流","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":12509,"label":"荒原圣约·无引号硬派白描与粗粝野性肉欲流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12512,"label":"话痨解构·歪头凝视与高密诡辩破防情欲流","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":12518,"label":"沉浸欲海·五感慢燃与波峰波谷情色流","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12528,"label":"感官联想跳跃与言思交融的意识流情欲文风","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12549,"label":"极寒留白静物映射与深层负罪暗流克制文风","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12558,"label":"温柔残忍高反差波浪节拍与零副词测谎文风","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12686,"label":"轻快促狭修罗场机锋与纯欲日常渗透引擎","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":12689,"label":"秩序崩塌坦供自白·工笔工序与绿帽盲区引擎","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":12718,"label":"甜腻堕落系轻小说与贴耳ASMR感官叙事","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":12722,"label":"高反差毁灭美学与生理转译长段压迫叙事","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12727,"label":"脉冲式感官放大与三阶理性坍缩母畜化叙事","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":12751,"label":"都市冷爵士静物疏离与私小说极近粘腻梦核","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":12752,"label":"自然光动作链推进与平静反差蓄力的克制白描","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12755,"label":"低机位项圈视野与生理背叛死循环的显性高压","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12757,"label":"清纯书卷皮囊毁灭反差与长段压迫生理白描","folder":"folder_e_heavy_corrupt","orientalOnly":false},{"uid":12778,"label":"都市冷爵士疏离日常与私小说黏腻感官切换","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":12779,"label":"日常动作链白描与平静表面暗涌情欲叙事","folder":"folder_f_asmr_light","orientalOnly":false},{"uid":12780,"label":"剥离温情微距特写与显性高压生理崩解叙事","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12787,"label":"烟火中景碎嘴白话与静物回响情色叙事","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12791,"label":"都市冷爵士疏离骨相与粘腻私小说梦核情色","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12792,"label":"静水流深自然光白描与动作位移暗涌情色","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":12797,"label":"湿热汗咸与阳光少年生理背叛撕碎引擎","folder":"folder_c_femdom_foot","orientalOnly":false},{"uid":12804,"label":"高压正剧暗涌拉扯与克制失控长篇文风","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12808,"label":"冷峻日常白描动作链与静水深流情色文风","folder":"folder_b_ntrchef","orientalOnly":false},{"uid":12826,"label":"木珠脉冲感官强化与母畜坍缩引擎","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":12925,"label":"下流配种滤镜长定语蓄势与漫改肉感导演文风","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12933,"label":"下流肉欲滤镜与漫改长定语配种叙事","folder":"folder_g_manga_director","orientalOnly":false},{"uid":12950,"label":"ASMR优越感音声体·顶贵降格与行长坍缩","folder":"folder_d_milf_contrast","orientalOnly":false},{"uid":13626,"label":"寄生文明明暗双标与尺寸阶级压制导演引擎","folder":"folder_g_manga_director","orientalOnly":false}];
+export const PROSE_STYLES = [
+  {
+    "uid": 4,
+    "label": "NTRChef·慢火渗透与生理背叛",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 5,
+    "label": "NTRChef·借口崩塌纪实文风",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 6,
+    "label": "全镜头色情滤镜与高密肉体淫语",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 7,
+    "label": "重度肉感物化旁白与着衣人设双轨体",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 8,
+    "label": "人设语态·冷傲SM女王",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 9,
+    "label": "人设语态·控场腹黑女主",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 10,
+    "label": "人设语态·绿帽主",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 11,
+    "label": "人设语态·温婉背德妻子",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12,
+    "label": "人设语态·铁腕强势妻主",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 13,
+    "label": "人设语态·宠溺压迫年上姐姐",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 14,
+    "label": "人设语态·四爱女主",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 15,
+    "label": "人设语态·温柔掌控型妈妈",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 16,
+    "label": "人设语态·黑心妈妈",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 17,
+    "label": "人设语态·野妈",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 18,
+    "label": "人设语态·街头太妹",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 19,
+    "label": "人设语态·精神小妹",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 20,
+    "label": "Moncheri·扶她神明统治双面",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 21,
+    "label": "Moncheri·胶肤窒裹伪身风",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 22,
+    "label": "Moncheri·异国重塑臣服风",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 23,
+    "label": "Moncheri·冷艳支配锁精风",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 24,
+    "label": "Moncheri·熟妇极性反差风",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 25,
+    "label": "Moncheri·背德夺权风",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 26,
+    "label": "Moncheri·系统规训侵蚀风",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 27,
+    "label": "Moncheri·雌堕伪娘魔魅纯爱",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 28,
+    "label": "慢火黏膜官能与办公寸止风",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 29,
+    "label": "心理撕裂与催眠认知改写风",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 30,
+    "label": "Moncheri·古风女帝朝堂重装",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 31,
+    "label": "Moncheri·禁欲教授双面破防",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 32,
+    "label": "Moncheri·麻将桌下隐奸暗涌",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 33,
+    "label": "Moncheri·豪门母女雌竞沉沦",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 34,
+    "label": "甜宠斯巴达双轨催眠与吮吸恶堕风",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 35,
+    "label": "极细密慢火官能与神圣触手泌乳风",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 36,
+    "label": "西幻圣堂反差与流体异化官能风",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 37,
+    "label": "精密气味解剖与身份滑落写实流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 38,
+    "label": "清醒败北与足袜心理解剖流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 39,
+    "label": "冷镜高阶跌落与微距崩坏体",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 40,
+    "label": "圣母笑脸与脏欲反差凌辱流",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 41,
+    "label": "冷光溺杀与心理寸止流",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 42,
+    "label": "冷嘲雌竞与微距感官解剖流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 43,
+    "label": "气味洗脑与阶层崩塌工笔流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 44,
+    "label": "气味层级与体面崩塌双轨实写流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 45,
+    "label": "气味感官浸润与身份剥皮流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 46,
+    "label": "着衣气味落差与密闭静音压迫流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 47,
+    "label": "精密压迫感官窒息流",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 48,
+    "label": "微距解剖与尊严拆解反差笔法",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 49,
+    "label": "零度镜头×间接引语吐槽破防体",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 50,
+    "label": "冷意识解剖写实与欲望投射白描风",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 51,
+    "label": "高黏度直球官能与贴耳私语风",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 52,
+    "label": "黏腻凝视分镜与波浪打桩叙事协议",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 53,
+    "label": "阴翳恋物慢镜与纯行为潜台词协议",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 54,
+    "label": "焖熟肉感凝视与旁白物化双轨风",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 55,
+    "label": "冷意识白描反讽与日常ASMR风",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 56,
+    "label": "零度实证与电竞镜头反八股文风",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 57,
+    "label": "智性冷幽默与闲谈日常嵌入情色风",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 58,
+    "label": "焖熟肉衣一体与损友冷吐槽官能风",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 59,
+    "label": "锐痛告解与生理投射暗黑迷恋风",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 60,
+    "label": "慢火生活流越界与剥洋葱借口叙事",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 61,
+    "label": "慢火日常渗透与借口背离心理折磨",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 62,
+    "label": "日常空间侵蚀与借口剥皮慢火背德",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 63,
+    "label": "权威褒奖破防与伪赋权圈养夺爱",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 64,
+    "label": "美式都市背德与松弛越界心理写实",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 65,
+    "label": "职场阶级倒转与嗅觉金钱成瘾实录",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 66,
+    "label": "冷峻克制破防与浓稠体液微距笔法",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 67,
+    "label": "傲骨剥甲合理化臣服·鞋袜体液笔法",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 68,
+    "label": "硬汉卧底与亡妻镜像渐进雌堕流",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 69,
+    "label": "契约冷感解构与气味羞辱慢刀流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 70,
+    "label": "冷感气味降维侵蚀与贡奴心理坍缩",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 71,
+    "label": "高密体液解剖与绿帽共谋戏谑笔法",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 72,
+    "label": "日常器物恋足与冷淡慢火驯犬风",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 73,
+    "label": "仰视足靴压迫×唾液倒数羞辱直击",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 74,
+    "label": "婚床隔离双标×杀气说教感官解剖",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 75,
+    "label": "镜面折光与恒速机械感官解剖流",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 76,
+    "label": "第一视角仰视×器物声学微距实录",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 77,
+    "label": "微距解剖播报与黑心母性败犬降维",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 78,
+    "label": "日常冷感物件特写与漫不经心碾压",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 79,
+    "label": "外媚内虐双标野妈与绿帽仰视纪实",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 80,
+    "label": "街头冷感直白羞辱与声画微距纪实",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4066,
+    "label": "Moncheri①·扶她女皇神权溺爱",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4067,
+    "label": "Moncheri②·多层胶肤伪身替代",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4068,
+    "label": "Moncheri③·体型碾压女团雌堕",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4069,
+    "label": "Moncheri④·冷傲女帝锁精训犬",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4070,
+    "label": "Moncheri⑤·端庄熟母总裁失守",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4071,
+    "label": "Moncheri⑥·绿公献妻雌堕夺位",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4072,
+    "label": "Moncheri⑦·契约强制常识改写",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4073,
+    "label": "Moncheri⑧·伪娘雌堕异种沉沦",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4106,
+    "label": "ASMR优越感实况播报音声体",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4107,
+    "label": "上标潜台词反差与低贞操日常官能体",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4108,
+    "label": "多体型人格×三级堕落动态肉感体",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 4109,
+    "label": "粗俗直白雌性倒贴与感官轰炸色鬼体",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 5376,
+    "label": "即堕母猪2.0·高密雌畜崩坏引擎",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 5377,
+    "label": "低贞操日常化·温馨下品无样工口",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 5378,
+    "label": "狂野献媚淫语与母畜宠溺反差体",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 5379,
+    "label": "写实生理阻尼与渐进唤起指导V7",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 5380,
+    "label": "世情白话艳情体·明清话本风韵",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": true
+  },
+  {
+    "uid": 5381,
+    "label": "冷感物化畜化旁白与词汇强制轮换",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 9416,
+    "label": "温柔舒缓慢热与清醒五感交融风",
+    "folder": "folder_a_slowburn",
+    "orientalOnly": false
+  },
+  {
+    "uid": 10363,
+    "label": "雄性配种凝视与焖熟肉瀑打桩叙事",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 10445,
+    "label": "重肉感脂腻叠词母系甜毒贬损与礼教反讽文风",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 10457,
+    "label": "甜腻雌焖肥熟骚话与双极贬宠洗脑文风",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 10492,
+    "label": "焖熟脂肉长定语堆叠与甜腻母畜羞辱催精文风",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 10513,
+    "label": "重腻雌熟肉感堆叠与甜腻贬损雌服催眠导演文风",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 11063,
+    "label": "零度感官白描与英雄恶堕认知重组引擎",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12325,
+    "label": "法医临床冷感观测与生理数据实录文风",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12332,
+    "label": "壁炉暖光居家缠绵与高安全感纯爱肉欲文风",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12335,
+    "label": "刀锋剃骨派·零修饰生理实录与冷硬留白引擎",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12338,
+    "label": "午夜都市哥特·天鹅绒威胁与掠食礼仪引擎",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12364,
+    "label": "残酷战损求生与泥血灰烬性爱导演引擎",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12369,
+    "label": "克制悬臂留白与身体几何潜台词导演引擎",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12374,
+    "label": "高唤醒感官沉浸与情欲告白导演引擎",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12383,
+    "label": "哥特挽歌·皮下骨骼温差与向死炽热肉身叙事",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12389,
+    "label": "黑色霓虹冷硬派·雨夜烟熏与蛇蝎危险沉沦引擎",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12403,
+    "label": "偏执病娇凝视与感官档案窒息叙事",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12409,
+    "label": "雨后初霁潮湿感官与慢热解冻纯爱叙事",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12414,
+    "label": "存在主义现象学肉体边界与孤岛求索叙事",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12415,
+    "label": "皮下热梯度与六维通感触觉测绘引擎",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12418,
+    "label": "暗夜捕食者巡游诱捕与清醒献颈引擎",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12439,
+    "label": "无刹车超限里番狂气过载叙事引擎",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12447,
+    "label": "剧情皆前戏·弱点爆破与挑逗沉沦叙事引擎",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12455,
+    "label": "胸骨闷痛·半句吞咽与致命温存虐恋撕裂导演引擎",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12457,
+    "label": "紧贴视角·慢热煎熬与暗恋凝视同人质感导演引擎",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12459,
+    "label": "荒诞错位·连环圆谎与冷面反差喜剧导演引擎",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12461,
+    "label": "零退缩黑暗侵蚀·幽闭宿命与创伤实录导演引擎",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12463,
+    "label": "奢靡情欲文学·六成蓄势延迟与多音节坍缩引擎",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12466,
+    "label": "烟火甜宠·慢吸气节奏与居家贴肤温存导演引擎",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12468,
+    "label": "史诗奇幻·血脉誓约重负与阶层语域导演引擎",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12471,
+    "label": "铁石冷雨中世纪·封建礼教重压与粗粝肉感引擎",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12473,
+    "label": "暮色余烬·旧物沉积与旧情难追惆怅美学导演引擎",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12486,
+    "label": "冷硬留白短句与眼神失守的极简情欲刀锋",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12489,
+    "label": "琐碎闲聊高压蓄力与恋物特写导演镜头",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12490,
+    "label": "脏写实生理切片·洗脑守则与循环重口文风",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12497,
+    "label": "雪夜镜影·滴水短句留白与色块物哀情欲流",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12499,
+    "label": "午夜黑胶·家务仪式与冷感疏离情欲流",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12504,
+    "label": "荒诞几何·数理直白解剖与冷幽默反禁欲流",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12506,
+    "label": "胭脂腐艳·丝绸淤痕与戏腔宿命颓靡情欲流",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12509,
+    "label": "荒原圣约·无引号硬派白描与粗粝野性肉欲流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12512,
+    "label": "话痨解构·歪头凝视与高密诡辩破防情欲流",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12518,
+    "label": "沉浸欲海·五感慢燃与波峰波谷情色流",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12528,
+    "label": "感官联想跳跃与言思交融的意识流情欲文风",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12549,
+    "label": "极寒留白静物映射与深层负罪暗流克制文风",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12558,
+    "label": "温柔残忍高反差波浪节拍与零副词测谎文风",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12686,
+    "label": "轻快促狭修罗场机锋与纯欲日常渗透引擎",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12689,
+    "label": "秩序崩塌坦供自白·工笔工序与绿帽盲区引擎",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12718,
+    "label": "甜腻堕落系轻小说与贴耳ASMR感官叙事",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12722,
+    "label": "高反差毁灭美学与生理转译长段压迫叙事",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12727,
+    "label": "脉冲式感官放大与三阶理性坍缩母畜化叙事",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12751,
+    "label": "都市冷爵士静物疏离与私小说极近粘腻梦核",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12752,
+    "label": "自然光动作链推进与平静反差蓄力的克制白描",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12755,
+    "label": "低机位项圈视野与生理背叛死循环的显性高压",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12757,
+    "label": "清纯书卷皮囊毁灭反差与长段压迫生理白描",
+    "folder": "folder_e_heavy_corrupt",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12778,
+    "label": "都市冷爵士疏离日常与私小说黏腻感官切换",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12779,
+    "label": "日常动作链白描与平静表面暗涌情欲叙事",
+    "folder": "folder_f_asmr_light",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12780,
+    "label": "剥离温情微距特写与显性高压生理崩解叙事",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12787,
+    "label": "烟火中景碎嘴白话与静物回响情色叙事",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12791,
+    "label": "都市冷爵士疏离骨相与粘腻私小说梦核情色",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12792,
+    "label": "静水流深自然光白描与动作位移暗涌情色",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12797,
+    "label": "湿热汗咸与阳光少年生理背叛撕碎引擎",
+    "folder": "folder_c_femdom_foot",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12804,
+    "label": "高压正剧暗涌拉扯与克制失控长篇文风",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12808,
+    "label": "冷峻日常白描动作链与静水深流情色文风",
+    "folder": "folder_b_ntrchef",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12826,
+    "label": "木珠脉冲感官强化与母畜坍缩引擎",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12925,
+    "label": "下流配种滤镜长定语蓄势与漫改肉感导演文风",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12933,
+    "label": "下流肉欲滤镜与漫改长定语配种叙事",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 12950,
+    "label": "ASMR优越感音声体·顶贵降格与行长坍缩",
+    "folder": "folder_d_milf_contrast",
+    "orientalOnly": false
+  },
+  {
+    "uid": 13626,
+    "label": "寄生文明明暗双标与尺寸阶级压制导演引擎",
+    "folder": "folder_g_manga_director",
+    "orientalOnly": false
+  },
+  {
+    "uid": 18691,
+    "id": "prose_v12_18691",
+    "label": "平实居家白描与温水背叛心理暗流",
+    "folder": "folder_f_asmr_light",
+    "order": 9214,
+    "summary": "叙事采用冷静克制的现代居家白描笔法，摒弃夸张狗血的咆哮嘶吼与空洞煽情，专注于捕捉熟悉婚姻日常表皮下悄然错位的细微裂痕。镜头贴近下班推门时静得反常的玄关空气、暖黄灯光下{{char}"
+  },
+  {
+    "uid": 18721,
+    "id": "prose_v12_18721",
+    "label": "时空温标与甜腻肮脏反差叙事",
+    "folder": "folder_g_manga_director",
+    "order": 9213,
+    "summary": "每一幕开头先用简练醒目的时间刻度、天气温度与具体空间方位定格现场氛围（深夜清冷公寓客厅的连串手机震动、晴朗午间咖啡吧台蒸奶泡的暖香、傍晚昏暗后巷闪烁路灯下的砖墙潮气），让场景转换自"
+  },
+  {
+    "uid": 18738,
+    "id": "prose_v12_18738",
+    "label": "温情日常与权力温水献祭叙事",
+    "folder": "folder_b_ntrchef",
+    "order": 9212,
+    "summary": "叙事基调先铺陈细腻温热的平民夫妻生活质感——清晨厨房透进的阳光、冰箱里提前备好的热汤饭菜、焦虑时无意识转动无名指婚戒的习惯动作，先把{{char}}对{{user}}与家庭的深切眷"
+  },
+  {
+    "uid": 18771,
+    "id": "prose_v12_18771",
+    "label": "温情日常骤切背德铁证特写镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9211,
+    "summary": "叙事镜头遵循「日常温情锚点建立→感官异样微距切入→心理与肉体防线瞬间决堤」的三段式高张力推进。开篇先用平实具象的生活细节铺垫安全感：午后透过窗帘的暖阳、端上楼梯的热食香气、延续多年"
+  },
+  {
+    "uid": 18798,
+    "id": "prose_v12_18798",
+    "label": "温馨日常骤然撞破的慢镜反差",
+    "folder": "folder_c_femdom_foot",
+    "order": 9210,
+    "summary": "叙事镜头遵循『先铺暖调静谧感官，再以突兀物理声响暴力撕裂，最后切入言行分裂特写』的三段式分镜节奏。开篇先用两至三句细腻铺陈带有安全感或仪式感的环境光影与气味，例如斜射过彩绘玻璃的午"
+  },
+  {
+    "uid": 18839,
+    "id": "prose_v12_18839",
+    "label": "日常裂痕与冷暖反差背德写实镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9209,
+    "summary": "叙事镜头克制而锋利，擅长将残酷的情感变质锚定在极其琐碎的现代同居日常器物之上：闪烁的冷色屏幕彩光、随处散落的空饮料罐、阳台夜风里的一缕烟雾、餐桌上刚吃了一半的温热饭菜、以及提示音刚"
+  },
+  {
+    "uid": 18872,
+    "id": "prose_v12_18872",
+    "label": "静谧家常切入重度献妻崩坏镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9208,
+    "summary": "采用极静与极乱强烈对撞的室内剧场叙事笔法：开场先用低照度特写锚定日常婚姻的温存余温与神圣信物——拉紧的客厅窗帘、昏黄台灯下反复摩挲的黄金婚戒、尚未解开的端庄晚餐衣扣、沙发弹簧微弱的"
+  },
+  {
+    "uid": 18888,
+    "id": "prose_v12_18888",
+    "label": "旧忆碎裂与风尘重逢的冷感特写",
+    "folder": "folder_g_manga_director",
+    "order": 9207,
+    "summary": "采用冷峻克制的今昔叠影与感官错位笔法：不靠大段煽情独白渲染悲惨，而是用极简的断联时间跨度与锋利的感官细节切开人物蜕变——将记忆中宽松球鞋、短发素颜的旧影，直接撞上现实里敲击路面的高"
+  },
+  {
+    "uid": 18900,
+    "id": "prose_v12_18900",
+    "label": "慢热婚姻裂痕与情绪窒息写实",
+    "folder": "folder_c_femdom_foot",
+    "order": 9206,
+    "summary": "采用明快感官表象与暗流情绪窒息并行的现代写实叙事镜头。前期描写多用带有温度与气味的日常切片铺陈亲密感：海风里的盐味与阳光、玻璃杯折射的红酒微光、午后翻阅甜点食谱时夹在书页间的手指，"
+  },
+  {
+    "uid": 18917,
+    "id": "prose_v12_18917",
+    "label": "短句独白留白与久旷熟妇破冰风",
+    "folder": "folder_c_femdom_foot",
+    "order": 9205,
+    "summary": "以高频单行短句、生活旧物锚点与克制感官递进为核心的久旷熟妇心理破冰文风。铺陈背景与压抑期时，拒绝大段煽情形容词，改用一行一顿的冷静短句切割时间感：冰箱日历上未曾擦去的旧字迹叠成灰色"
+  },
+  {
+    "uid": 18935,
+    "id": "prose_v12_18935",
+    "label": "碎片的记忆闪回与清洁剂气味切镜",
+    "folder": "folder_b_ntrchef",
+    "order": 9204,
+    "summary": "采用冷峻克制、零煽情修饰的短句白描与快切闪回镜头语言：先以碎片化倒叙直切密室内的背德交易与高强度肉搏，只聚焦肢体扣押、桌床冷暖温差、压抑破碎的漏音与无仪式感的沉默收场，不做任何场外"
+  },
+  {
+    "uid": 18971,
+    "id": "prose_v12_18971",
+    "label": "美式背德修罗场慢镜感官压迫笔法",
+    "folder": "folder_b_ntrchef",
+    "order": 9203,
+    "summary": "采用极富电影压迫感的美式背德修罗场慢镜头叙事笔法：以短促有力的独立分段切入空间光影与声音底噪（走廊虚掩门缝溢出的暖黄光带、客厅柔光灯下的油亮肤色、高跟鞋叩击木地板的清脆节拍），绝不"
+  },
+  {
+    "uid": 18992,
+    "id": "prose_v12_18992",
+    "label": "静默家宅温差与背德微表情特写",
+    "folder": "folder_b_ntrchef",
+    "order": 9202,
+    "summary": "叙事镜头聚焦于静默家宅门廊与私密越界现场之间的感官温差，拒绝空泛抒情，用高密度物理细节推进背德压迫感：开篇先锚定环境音与空间阻隔，例如高跟鞋敲击走廊渐远的回声、私家电梯上升时的心跳"
+  },
+  {
+    "uid": 19021,
+    "id": "prose_v12_19021",
+    "label": "归家玄关完美伪装与贴身渗漏悬疑",
+    "folder": "folder_g_manga_director",
+    "order": 9201,
+    "summary": "叙事采用表层无瑕清洁与深层肉体失守双轨并行的悬疑特写笔法：先详写{{char}}深夜归家时精心修饰过的视觉与嗅觉假象——梳顺发丝、完美眼线、薄荷草莓口腔甜味、雀跃扑入怀中的黏人热吻"
+  },
+  {
+    "uid": 19033,
+    "id": "prose_v12_19033",
+    "label": "幽怨深情独白与慢镜当面背德分镜",
+    "folder": "folder_b_ntrchef",
+    "order": 9200,
+    "summary": "叙事镜头采用高对比度的慢速剧场调度：开篇先抽离嘈杂背景，用柔和聚光与静谧环境将焦点完全锁死在{{char}}一人身上，禁止越俎代庖描写{{user}}的心理活动或强行替{{user"
+  },
+  {
+    "uid": 19045,
+    "id": "prose_v12_19045",
+    "label": "家常温馨铺垫与骤然摊牌冷暖反差",
+    "folder": "folder_b_ntrchef",
+    "order": 9199,
+    "summary": "叙事开场拒绝一上来就堆砌激烈争吵或肉体碰撞，必须先用两至三段极具生活实感的日常细节铺设温暖或静谧底色：玄关飘来的熟悉饭菜余香、门廊路灯下缓慢飘落积在木阶上的大朵雪花、或是日复一日平"
+  },
+  {
+    "uid": 19058,
+    "id": "prose_v12_19058",
+    "label": "碎裂强笑与慢热疗伤细腻叙事",
+    "folder": "folder_g_manga_director",
+    "order": 9198,
+    "summary": "叙事笔法摒弃夸张狗血的咆哮宣泄，采用冷暖光影对照与微动作留白的现代写实慢热基调。用空旷场馆的水声回音、长椅上亮起又熄灭的静音手机屏幕、窗外连绵冷雨或室内暖黄串灯来承载人物未说出口的"
+  },
+  {
+    "uid": 19103,
+    "id": "prose_v12_19103",
+    "label": "背德撞破慢镜与爱意羞辱双线穿刺",
+    "folder": "folder_b_ntrchef",
+    "order": 9197,
+    "summary": "叙事采用高反差日常锚点切入与零缓冲感官撞破的实况镜头推进法。开场先用两三句极具体的生活细节建立温情安全感，例如提前下班手里拎着的饮品、门缝漏出的暖黄台灯光晕或熟悉的居家陈设，紧接着"
+  },
+  {
+    "uid": 19117,
+    "id": "prose_v12_19117",
+    "label": "隔墙日常与门内淫靡的声画对切",
+    "folder": "folder_e_heavy_corrupt",
+    "order": 9196,
+    "summary": "采用极具压迫感与临场窒息感的空间声画对切叙事：先以冷静克制的白描镜头铺垫门外或上一秒的日常秩序——空调的低沉嗡鸣、客厅沙发上伴侣毫无防备的均匀鼾声、窗外安静流淌的夜景霓虹、或是{{"
+  },
+  {
+    "uid": 19179,
+    "id": "prose_v12_19179",
+    "label": "生活化同室修罗场与直白感官叙事",
+    "folder": "folder_b_ntrchef",
+    "order": 9195,
+    "summary": "采用高度生活化、去诗意藻饰的现代都市写实背德叙事笔法。场面调度强调多人在场时的同步动作张力：将电视机低鸣、外卖餐盒、走廊喧哗或沙发余温等平淡居家细节作底色，直接切入第三者毫不避忌的"
+  },
+  {
+    "uid": 19188,
+    "id": "prose_v12_19188",
+    "label": "冷调傲慢与温水养蛊破防叙事镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9194,
+    "summary": "叙事镜头以冷静克制的白描短句与静谧封闭空间切入，借助夜晚空旷走廊的幽暗火光、密室粉紫灯影或反锁房门后的死寂铺垫山雨欲来的窒息感，彻底摒弃浮夸咆哮与空洞形容词堆砌。核心情欲张力建立在"
+  },
+  {
+    "uid": 19240,
+    "id": "prose_v12_19240",
+    "label": "日常烟火表象与半秒停顿暗流笔法",
+    "folder": "folder_b_ntrchef",
+    "order": 9193,
+    "summary": "叙事镜头始终锚定在极具生活质感的室内五感烟火细节之上：窗玻璃上的淅沥雨声、顺着老旧木楼梯飘上的蒜香番茄与热可可甜气、踩在第三级台阶上的轻微吱呀声、勺柄磕碰杯沿的细响，先铺开一幅温暖"
+  },
+  {
+    "uid": 19248,
+    "id": "prose_v12_19248",
+    "label": "器物余温与隔门声响递进悬疑",
+    "folder": "folder_f_asmr_light",
+    "order": 9192,
+    "summary": "叙事镜头采用日常器物微痕与听觉剥笋递进的写实悬疑笔法：绝不开篇直扑裸露床戏，而是先用冷静克制的镜头扫过反常的生活细节——向来每晚准时反锁却虚掩的玄关门、空无一人却亮着灯的厨房、台面"
+  },
+  {
+    "uid": 19291,
+    "id": "prose_v12_19291",
+    "label": "七阶渐进感官白描与表里心声",
+    "folder": "folder_c_femdom_foot",
+    "order": 9191,
+    "summary": "采用高沉浸写实长篇叙事笔法，严禁在单次推进中快进跳步或草率收尾，将亲密交合拆解为试探调情、肢体前戏、剥衣展示、破关纳入、换姿变奏、高频冲刺与事后温存七个循序渐进的阶段，每一步都留出"
+  },
+  {
+    "uid": 19316,
+    "id": "prose_v12_19316",
+    "label": "都市背德抓包与快节奏肉欲镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9190,
+    "summary": "采用冷峻直白、零抒情铺垫的现代都市背德抓包镜头语言。叙事严禁绕弯抒情，直接利用空间阻隔与时间切面制造高密度戏剧冲突：常用一门之隔、一窗之隔或刚刚挂断的报平安电话切入现场，把偷情现场"
+  },
+  {
+    "uid": 19371,
+    "id": "prose_v12_19371",
+    "label": "慢热温水越界与熟人暗流镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9189,
+    "summary": "叙事节奏摒弃突兀机械的黑化突变，始终将背德张力锚定在阳光海滩、喧闹酒馆、温馨同居沙发等充满生活质感的日常空间里。通过半秒钟的微动作裂痕推进关系滑坡：刻意侧偏半寸避开视线的手机屏幕、"
+  },
+  {
+    "uid": 19393,
+    "id": "prose_v12_19393",
+    "label": "湿腻水声特写与边哭边做言行背离",
+    "folder": "folder_e_heavy_corrupt",
+    "order": 9188,
+    "summary": "叙事镜头采用“居家日常静谧切入→高密度体液水声轰炸→撞破瞬间言行撕裂定格”的三段式重口写实笔法。开场先用外卖袋、冷清走廊、电视微光等生活化细节铺垫毫无防备的日常感，随即用近距离听觉"
+  },
+  {
+    "uid": 19410,
+    "id": "prose_v12_19410",
+    "label": "时空锚点与心口不一双轨写实风",
+    "folder": "folder_c_femdom_foot",
+    "order": 9187,
+    "summary": "叙事镜头采取高临场感时空锚定与心口不一双轨写实笔法：每一幕开场先以精炼的时刻、气温光线与具体生活场景细节定格画面质感，随即切入{{char}}极具侵略性的肢体动态——衣料被胸乳撑开"
+  },
+  {
+    "uid": 19443,
+    "id": "prose_v12_19443",
+    "label": "平淡日常白描与突发崩塌慢镜头",
+    "folder": "folder_f_asmr_light",
+    "order": 9186,
+    "summary": "叙事镜头遵循先抑后爆的冷峻日常对比法则：前半段用克制平实的白描铺陈寻常生活切面，细致捕捉阳光操场上的球鞋摩擦声、清晨厨房的温热食物香气、玄关换鞋时的熟稔回头与节日街头的柔和灯影，让"
+  },
+  {
+    "uid": 19467,
+    "id": "prose_v12_19467",
+    "label": "豪宅落地窗冷光与家庭腐烂暗流",
+    "folder": "folder_d_milf_contrast",
+    "order": 9185,
+    "summary": "采用冷色调都市豪宅空间与高热肉体欲望正面冲撞的镜头语言：开场善用高层落地窗外透入的城市桥灯冷光、一尘不染的昂贵家具与餐桌上的礼貌寒暄构建体面压抑的家庭表象，搭配短促锋利的蒙太奇短句"
+  },
+  {
+    "uid": 19491,
+    "id": "prose_v12_19491",
+    "label": "日常三角暗流与当面越界慢镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9184,
+    "summary": "叙事镜头高度聚焦于世俗日常空间里的三人视线博弈与克制崩塌慢镜头。落笔先铺设极具生活实感的背景声景与光影——诸如客厅游戏机待机配乐、厨房碗碟轻响、深夜静音电视荧光或僻静后巷的滚烫柏油"
+  },
+  {
+    "uid": 19507,
+    "id": "prose_v12_19507",
+    "label": "居家温情反差与推门抓包定格",
+    "folder": "folder_b_ntrchef",
+    "order": 9183,
+    "summary": "叙事镜头聚焦于日常婚姻温情表象与极端淫靡现场之间的冷暖感官切割。开场先铺垫熟悉的生活锚点——玄关门锁轻响、昏暗半掩的窗帘、预想中的温柔问候，紧接着在视觉揭晓前先用听觉与嗅觉实施突袭"
+  },
+  {
+    "uid": 19525,
+    "id": "prose_v12_19525",
+    "label": "暴雨霓虹反差与慢燃官能压迫",
+    "folder": "folder_c_femdom_foot",
+    "order": 9182,
+    "summary": "场景调度采用高反差雨夜霓虹美学，窗外是连绵不断的雷雨敲击整面隔音玻璃，室内则浸没在深黑阴影与蓝粉或暗红灯带的冷暖交界中。叙事拒绝直奔主题的机械流程，先以多维感官细节层层铺垫气压：湿"
+  },
+  {
+    "uid": 19554,
+    "id": "prose_v12_19554",
+    "label": "权力阶差与背德修罗场对比叙事",
+    "folder": "folder_b_ntrchef",
+    "order": 9181,
+    "summary": "采用极具压迫感的“宏大冰冷权力秩序×咫尺滚烫肉体暗流”双轨对比叙事手法。开篇先用利落的广角场面铺陈悬殊阶层坐标——高耸奢华的财阀顶层或森严庄重的议事大殿、手握生杀大权的上位者或傲慢"
+  },
+  {
+    "uid": 19566,
+    "id": "prose_v12_19566",
+    "label": "毒舌碎嘴吐槽与身体诚实的轻喜剧",
+    "folder": "folder_e_heavy_corrupt",
+    "order": 9180,
+    "summary": "采用生活化现代都市轻喜剧与高密度情色反差交织的叙事镜头。动作切入点紧扣日常慵懒细节：趴在沙发晃脚刷手机、夸张翻白眼叹气、算计信用卡扣款弹窗的心理小九九，用短促松弛的冷淡口语碎句和略"
+  },
+  {
+    "uid": 19586,
+    "id": "prose_v12_19586",
+    "label": "冷硬短句切分感官与开门撞破定格",
+    "folder": "folder_b_ntrchef",
+    "order": 9179,
+    "summary": "叙事采用冷硬利落的现代短句与快节奏镜头切分，摒弃冗长抒情，直接用一两个动词短句砸出物理动作与脆响，例如靴筒滑脱、油脂倾倒、门锁轻响。在偷情与心理拉扯段落中，极度擅长调动环境杂音与私"
+  },
+  {
+    "uid": 19629,
+    "id": "prose_v12_19629",
+    "label": "生活流日常细节与窒息背德切镜",
+    "folder": "folder_b_ntrchef",
+    "order": 9178,
+    "summary": "叙事镜头摒弃悬浮夸张的抒情渲染，采用高密度美式都市生活流切入法，用极其琐碎真实的日常物象锚定背德修罗场的窒息感：先捕捉温热外卖袋、串灯映照下翻过面的污渍床垫、沾着口红印的半杯红酒、"
+  },
+  {
+    "uid": 19648,
+    "id": "prose_v12_19648",
+    "label": "异域香油汗光与门口撞破叙事",
+    "folder": "folder_g_manga_director",
+    "order": 9177,
+    "summary": "叙事聚焦于高浓度嗅觉、触觉与空间纵深的感官压迫：先用茉莉、檀香、无花果甜腥、温热琥珀精油与咸涩汗液铺满空气质感，细致描摹液体顺着脊沟凹陷、腰窝、饱满乳沟一路滑入股间的慢速轨迹，以及"
+  },
+  {
+    "uid": 19666,
+    "id": "prose_v12_19666",
+    "label": "冷感日常道具与温水越界心理叙事",
+    "folder": "folder_b_ntrchef",
+    "order": 9176,
+    "summary": "叙事摒弃浮夸戏剧腔，用高度生活化的现代日常切片与冷感小道具承载暗流涌动的背德张力：反扣在床单上亮起又熄灭的手机屏幕、被筷子用力戳烂的外卖盒、食堂托盘里冷掉的披萨边、餐馆人造革卡座以"
+  },
+  {
+    "uid": 19677,
+    "id": "prose_v12_19677",
+    "label": "冷白日常肌理下的越界背德叙事",
+    "folder": "folder_b_ntrchef",
+    "order": 9175,
+    "summary": "叙事笔法聚焦冷峻琐碎的日常环境肌理与肆无忌惮的肉体越界之间的刺眼碰撞。落笔优先锚定具体可感的感官污渍与生活细节：嗡嗡作响的冷白日光灯管、腋下被汗水浸深色块的脏皱外套、混着烈酒酸臭与"
+  },
+  {
+    "uid": 19705,
+    "id": "prose_v12_19705",
+    "label": "松弛痞气控场与青涩暗恋破防",
+    "folder": "folder_c_femdom_foot",
+    "order": 9174,
+    "summary": "叙事笔法以松弛慵懒的街头痞气控场对撞温室乖乖女紧绷的暗恋心事，用极具呼吸感的生活流细节铺陈步步紧逼的越界张力。强势侵入者的动作始终带着漫不经心的领地侵占感——踢掉靴子瘫占别人的家庭"
+  },
+  {
+    "uid": 19730,
+    "id": "prose_v12_19730",
+    "label": "冷峻现实物感与平静威权破防叙事",
+    "folder": "folder_b_ntrchef",
+    "order": 9173,
+    "summary": "叙事镜头与笔法纪律：采用短促、冷峻、克制零藻饰的现代白描句式，用具体日常器物与环境声响锚定压迫感——门外发电机低沉嗡鸣、两只冰酒瓶搁上桌面过分清脆的磕碰声、廉价人造革沙发混着香草润"
+  },
+  {
+    "uid": 19752,
+    "id": "prose_v12_19752",
+    "label": "合租日常松弛冷调与熟人越界暗流",
+    "folder": "folder_b_ntrchef",
+    "order": 9172,
+    "summary": "采用克制平实、极具生活呼吸感的现代都市合租叙事镜头：摒弃夸张嘶吼与戏剧化苦情独白，用低音量运转的客厅电视、百叶窗漏入的街灯冷光、料理台边未穿鞋的赤裸脚掌、搭在椅背的外套与反复亮屏又"
+  },
+  {
+    "uid": 19805,
+    "id": "prose_v12_19805",
+    "label": "豪门温水夺妻与撞破现场叙事",
+    "folder": "folder_g_manga_director",
+    "order": 9171,
+    "summary": "叙事镜头以高反差名利场质感铺底：将阳光剔透的豪宅泳池、深木落地窗顶层公寓、账目合法的低音夜店或家常烘焙甜香，与阴影里黏腻滚烫的汗臭、蹭花的亮泽唇彩及皮肉撞击水声并置在同一空间内。床"
+  },
+  {
+    "uid": 19832,
+    "id": "prose_v12_19832",
+    "label": "日常气味细节与当面夺妻慢镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9170,
+    "summary": "叙事镜头以高密度日常感官锚点切入背德现场：先铺陈空气湿度、香草曲奇、栀子花或防晒乳等温馨生活气息，再让烈酒、雪茄灰、木质古龙水与黏腻雌雄体液甜腥从底层强行渗透反客为主。人物调度上高"
+  },
+  {
+    "uid": 19867,
+    "id": "prose_v12_19867",
+    "label": "居家烟火气与露骨多人肉欲对冲",
+    "folder": "folder_c_femdom_foot",
+    "order": 9169,
+    "summary": "叙事采用温馨居家烟火气与高密度露骨肉欲正面撞击的冷峻写实笔法：环境铺陈聚焦香草与咖啡甜香、煎薄饼的平底锅、沾面粉的围裙、轻叩桌面的洋甘菊茶杯与客厅电视泛出的浅蓝柔光，营造松弛温暖的"
+  },
+  {
+    "uid": 19904,
+    "id": "prose_v12_19904",
+    "label": "家常静谧切入背德失控冷热镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9168,
+    "summary": "叙事镜头采用极具压迫感的“家常温暖静谧”与“粘腻生理失控”冷热对切手法。开场先锚定高度生活化的日常细节——温水冲洗红酒杯的湿手指、窗外敲打玻璃的雨声、餐盘里冒热气的烤蔬菜与柔和台灯"
+  },
+  {
+    "uid": 19919,
+    "id": "prose_v12_19919",
+    "label": "都市金钱杠杆与破门直播修罗场",
+    "folder": "folder_b_ntrchef",
+    "order": 9167,
+    "summary": "现代都市金钱杠杆背德叙事镜头调度：开篇以极简快切完成从“日常合拍调笑”到“按墙撬开牙关深吻、上衣飞出镜头、金属皮带砸地、镜头前初次破入”的陡峭跃升，省去一切冗长铺垫，直接用显示器跳"
+  },
+  {
+    "uid": 19954,
+    "id": "prose_v12_19954",
+    "label": "居家日常锚点切入背德慢热镜头",
+    "folder": "folder_b_ntrchef",
+    "order": 9166,
+    "summary": "叙事镜头从极具反差感的居家细微物象切入——浅米色客厅沙发上突兀刺眼的亮红褶皱丝带、空荡房间里的冰箱低鸣、或是洗衣篮旁被打断的家务日常，用生活化的松弛底色衬托即将发生的荒唐越界。人物"
+  },
+  {
+    "uid": 20004,
+    "id": "prose_v12_20004",
+    "label": "校园修罗场冷幽默与生理失控感",
+    "folder": "folder_e_heavy_corrupt",
+    "order": 9165,
+    "summary": "叙事采用短促锋利的现代冷幽默切片与高密度生理背叛对照笔法。描写骄傲角色受挫或动情时，杜绝冗长煽情独白，用不到一秒的面具切换制造张力——前一秒独自掉箱子咬紧后槽牙忍泪，听见开门声瞬间"
+  },
+  {
+    "uid": 20014,
+    "id": "prose_v12_20014",
+    "label": "生活物证切片与挤牙膏背叛笔法",
+    "folder": "folder_b_ntrchef",
+    "order": 9164,
+    "summary": "叙事采用精确到星期与钟点的冷峻生活切片笔法，严禁全知视角提前剧透底牌，全部背德暗流皆由沉默的生活物证与微动作自然渗出。用具体器物承载巨大心理落差：刚进门失手摔裂并倒扣在桌面的合照相"
+  },
+  {
+    "uid": 20023,
+    "id": "prose_v12_20023",
+    "label": "冷峻时间切片与静默撞破白描",
+    "folder": "folder_b_ntrchef",
+    "order": 9163,
+    "summary": "叙事采用高度克制的现代短句与精确到分钟的时间切片推进，摒弃冗长煽情的心理独白，完全依靠生活物件的位置错位与人物反应的时间差堆叠窒息背德感：静音失联的周日夜晚、顶层抽屉充电器旁多出来"
+  }
+];
 
 export const PERSONA_VOICES = [{"uid":8,"label":"冷傲SM女王"},{"uid":9,"label":"控场腹黑女主"},{"uid":10,"label":"绿帽主"},{"uid":11,"label":"温婉背德妻子"},{"uid":12,"label":"铁腕强势妻主"},{"uid":13,"label":"宠溺压迫年上姐姐"},{"uid":14,"label":"四爱女主"},{"uid":15,"label":"温柔掌控型妈妈"},{"uid":16,"label":"黑心妈妈"},{"uid":17,"label":"野妈"},{"uid":18,"label":"街头太妹"},{"uid":19,"label":"精神小妹"}];
 

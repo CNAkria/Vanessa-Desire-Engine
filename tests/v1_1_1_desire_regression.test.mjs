@@ -290,7 +290,7 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.4.2');
+    assert.equal(manifest.version, '1.4.3');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
@@ -365,7 +365,7 @@ await runGate(4, '底栏 4 胶囊 (选项/着色/数据/欲望)、双端同序 7
     const achHtml = workspaceMod.renderStandaloneAchievementsHtml();
     assert.ok(achHtml.includes('408') && achHtml.includes('全局成就进度'), 'Standalone achievements page must render 408 progress');
     const wbHtml = workspaceMod.renderStandaloneWorldbookHtml();
-    assert.ok(wbHtml.includes('内置主世界书') && wbHtml.includes('15,677'), 'Standalone worldbook page must render 15,677 builtin status');
+    assert.ok(wbHtml.includes('内置主世界书') && wbHtml.includes('22,769'), 'Standalone worldbook page must render 22,769 builtin status');
 });
 
 // Gate 05: 30 System Suites batch toggle, suite.mutexPairs (A1 7 identities & advantage/disadvantage), standaloneSubModes, red-lock, V9 reset
@@ -484,7 +484,7 @@ await runGate(5, '30套系统整套启停、suite.mutexPairs 自动互斥、独�
         const wbHtml = modalMod.DesireMasterModal.buildMasterHtml('worldbook');
         assert.equal(wbHtml.includes('select-wb'), false, 'Built-in 词库 tab must remove manual select-wb dropdown');
         assert.equal(wbHtml.includes('rescan-wb'), false, 'Built-in 词库 tab must remove rescan-wb button');
-        assert.ok(wbHtml.includes('内置主世界书') && wbHtml.includes('15,677'), 'Built-in 词库 tab must display integrated 15,677 status card');
+        assert.ok(wbHtml.includes('内置主世界书') && wbHtml.includes('22,769'), 'Built-in 词库 tab must display integrated 22,769 status card');
 
         // V9 baseline reset restores exact 42 clean BG enabled UIDs (non-BG/red-lock pools & UID 9400 excluded in v1.4.2)
         const resetRes = engineMod.DesireEngine.resetToV9Baseline({ immediateSync: true });
@@ -578,7 +578,7 @@ await runGate(7, '全量无损纯数据精确条数校验 (163文风/32套件/6�
     assert.equal(x15Mod.OUTFIT_MANAGER_575.length, 575);
     assert.equal(registryMod.OUTLET_TREE_11X50.length, 11);
     assert.equal(registryMod.OUTLET_TREE_11X50.reduce((s, x) => s + x.l2.length, 0), 50);
-    assert.equal(registryMod.PROSE_STYLES.length, 163);
+    assert.equal(registryMod.PROSE_STYLES.length, 215);
     assert.equal(registryMod.PROSE_STYLE_FOLDERS.length, 7);
     assert.equal(Object.keys(registryMod.SYSTEM_SUITES_14).length, 32);
     assert.equal(registryMod.FLIRT_643_ROUTER_SPEC.modes.length, 16);
