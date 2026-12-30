@@ -48,6 +48,7 @@ import {
     extractUpstreamHttpError,
     isCorsOrNetworkFetchError,
     tryTavernBackendFallback,
+    MODEL_NOT_FOUND_RETRY_RE,
 } from './local_proxy_adapter.js';
 
 // ==================== Shared Option Tendency Library & Preset Packs (inherited 1:1 from sgb1_renderer v7.1.1) ====================
@@ -589,7 +590,7 @@ ${[
             ? apiConfig.reasoningEffort
             : (userState.fastChannelReasoningEffort || 'low');
         const effort = String(rawEffort || '').trim().toLowerCase();
-        if (effort && effort !== 'none') {
+        if (effort && effort !== 'none' && effort !== 'auto') {
             body.reasoning_effort = effort;
         }
         return { apiType: 'openai', body, indexItems: resolvedIndexItems, standardProtocol: !useKunlun };
@@ -745,14 +746,22 @@ async function sendFastChannelHttp(
         if (
             allowSuffixSplitRetry &&
             !norm.wasSplit &&
-            (response.status === 400 || response.status === 404) &&
-            /model.*not\s*found|unknown\s*model|invalid\s*model/i.test(errText)
+            (response.status === 400 || response.status === 404 || response.status === 503) &&
+            MODEL_NOT_FOUND_RETRY_RE.test(errText)
         ) {
             const forced = normalizeModelAndEffort(rawModel, apiConfig.reasoningEffort || '', { forceSplit: true });
             if (forced.wasSplit) {
-                const nextBody = payloadMeta.apiType === 'openai'
-                    ? { ...effectiveBody, model: forced.model, ...(forced.effort ? { reasoning_effort: forced.effort } : {}) }
-                    : effectiveBody;
+                let nextBody;
+                if (payloadMeta.apiType === 'openai') {
+                    nextBody = { ...effectiveBody, model: forced.model, ...(forced.effort ? { reasoning_effort: forced.effort } : {}) };
+                } else {
+                    const nextGen = { ...(effectiveBody.generationConfig || {}) };
+                    if (forced.effort && !nextGen.thinkingConfig) {
+                        const tc = buildNativeThinkingConfig(forced.effort);
+                        if (tc) nextGen.thinkingConfig = tc;
+                    }
+                    nextBody = { ...effectiveBody, generationConfig: nextGen };
+                }
                 return sendFastChannelHttp(
                     { ...apiConfig, model: forced.model, reasoningEffort: forced.effort || apiConfig.reasoningEffort },
                     { ...payloadMeta, body: nextBody },

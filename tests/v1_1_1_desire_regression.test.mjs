@@ -293,7 +293,7 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.4.5');
+    assert.equal(manifest.version, '1.4.6');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });

@@ -101,10 +101,10 @@ console.log('=== Vanessa Desire Engine v1.4.3 (V1.2 22,769 Worldbook & Latest-In
 // ==================== Assertion Group A ====================
 await runGate(1, '断言组 A：V1.2 22,769 条主库加载、UID>=16100 三池同轮零互斥共存与默认纯爱 BG 非 BG 词池 0 泄漏', async () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.4.5');
-    assert.equal(configMod.EXTENSION_VERSION, '1.4.5');
-    assert.equal(scannerMod.FAST_INDEX_VERSION, '1.4.5');
-    assert.equal(wbBridgeMod.BUILTIN_VERSION_TAG, '1.4.5');
+    assert.equal(manifest.version, '1.4.6');
+    assert.equal(configMod.EXTENSION_VERSION, '1.4.6');
+    assert.equal(scannerMod.FAST_INDEX_VERSION, '1.4.6');
+    assert.equal(wbBridgeMod.BUILTIN_VERSION_TAG, '1.4.6');
     assert.equal(registryMod.V10_4_META.totalEntries, 22769);
     assert.equal(registryMod.PROSE_STYLES.length, 215);
 
@@ -114,7 +114,7 @@ await runGate(1, '断言组 A：V1.2 22,769 条主库加载、UID>=16100 三池�
     const fullBookRaw = JSON.parse(
         zlib.gunzipSync(fs.readFileSync(path.join(rootDir, 'assets', 'vanessa_builtin_worldbook_v1_1.json.gz'))).toString('utf8')
     );
-    assert.equal(fastIdxRaw.version, '1.4.5');
+    assert.equal(fastIdxRaw.version, '1.4.6');
     assert.equal(fastIdxRaw.totalEntries, 22769);
     assert.equal(fastIdxRaw.entries.length, 22769);
     assert.equal(Object.keys(fullBookRaw.entries).length, 22769);

@@ -361,7 +361,8 @@ await runGate(1, '预设上方总开关独立置顶 + 关闭后全链路零漏�
 
     uiMod.UIManager.syncDrawerSummaryPill();
     assert.equal(mockDrawerPill.classList.contains('is-paused'), true);
-    assert.equal(mockDrawerPill.textContent, '已暂停 · v1.4.5');
+    assert.equal(mockDrawerPill.textContent, '已暂停 · v1.4.6');
+    assert.equal(fetishMod.FETISH_INDEX_VERSION, '1.4.6');
 
     // Restore master ON
     engineMod.DesireEngine.setEngineMasterEnabled(true);
@@ -462,6 +463,31 @@ await runGate(2, '一级栏目性癖 (#page-fetish) + 3,074 条 1:1 非随机性
     });
     assert.ok(selfTagRes.hits.some(h => h.title.includes('卧室')), 'Self-contained tag 性癖卧室 must trigger deterministically');
 
+    // 2f-2 (v1.4.6 Fix 3): Self-closing tag "发动性癖时间停止" MUST NOT unlock global erotic secondary gate for unrelated "教室"
+    const isolatedSelfTag = fetishMod.scanFetishEncyclopediaLocal({
+        scanCorpus: '推开门走进教室。',
+        latestUserText: '发动性癖时间停止',
+        de,
+        pinnedFetishes: [],
+    });
+    assert.equal(isolatedSelfTag.hits.length, 1, `Expected ONLY #61102 时间停止, got: ${isolatedSelfTag.hits.map(h => `${h.uid}:${h.title}`).join(', ')}`);
+    assert.equal(isolatedSelfTag.hits[0].uid, 61102);
+    assert.equal(isolatedSelfTag.hits[0].title, '时间停止');
+    assert.equal(isolatedSelfTag.hits.some(h => h.uid === 60188 || h.title === '教室'), false, 'Must NOT misfire #60188 教室');
+
+    // 2f-3 (v1.4.6 Fix 4): 0 Python dict shells across all 3,074 fetish entries + clean bullet expansion
+    const fetishGzRaw = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(rootDir, 'assets', 'vde_fetish_encyclopedia.json.gz'))).toString('utf8'));
+    assert.equal(fetishGzRaw.version, '1.4.6');
+    assert.equal(fetishGzRaw.totalEntries, 3074);
+    assert.equal(fetishGzRaw.defaultOnCount, 2771);
+    assert.equal((fetishGzRaw.eroticContextSecondary || []).includes('性癖'), false, "Bare '性癖' must be absent from eroticContextSecondary");
+    const dictShellHits = fetishGzRaw.entries.filter(e =>
+        e.content.includes("{'") || e.content.includes('": {') || e.content.includes("': {") || /(?:Effect|Dynamic|Application):\s*\{(?!\{)/.test(e.content)
+    );
+    assert.equal(dictShellHits.length, 0, `Expected 0 Python dict shells across all 3,074 entries, found ${dictShellHits.length}`);
+    const e60004 = fetishGzRaw.entries.find(e => e.uid === 60004);
+    assert.ok(e60004 && e60004.content.includes('- 生理效果：') && e60004.content.includes('- 心理冲击：'), '#60004 must unpack Python dict into Chinese bullets');
+
     // 2g. Per-chat pinnedFetishes isolation across chats & integration into applyPostHistoryAuthorityOnPromptReady
     stContext.chatId = 'v145_fetish_chat_A';
     stContext.chatMetadata = {};
@@ -501,10 +527,10 @@ await runGate(3, '快捷按钮唯一消重 + 29 套 QR 全量接入 (催眠淫�
     const de = engineMod.getDesireState();
     const qr = qrFullMod.VDE_FULL_QUICK_REPLIES;
 
-    // 3a. Render category views & assert ZERO duplicate button titles (especially climax 54 / foreplay 68 / femlead 108)
+    // 3a. Render category views & assert ZERO duplicate button titles (especially climax 54 / foreplay 68 / femlead 151)
     de.uiState.engineTab = 'quick';
     de.uiState.quickSection = 'reply';
-    for (const [catId, expectedCount] of [['climax', 54], ['foreplay', 68], ['poses', 86], ['femlead', 108], ['push', 150], ['undress', 53], ['theaters', 34]]) {
+    for (const [catId, expectedCount] of [['climax', 54], ['foreplay', 68], ['poses', 86], ['femlead', 151], ['push', 150], ['undress', 53], ['theaters', 32]]) {
         de.uiState.quickCat = catId;
         const html = workspaceMod.renderDesireWorkspaceHtml('panel');
         const titles = [...html.matchAll(/<span class="vde-qr-title">([^<]+)<\/span>/g)].map(m => m[1]);
@@ -512,6 +538,47 @@ await runGate(3, '快捷按钮唯一消重 + 29 套 QR 全量接入 (催眠淫�
         const uniq = new Set(titles);
         assert.equal(uniq.size, titles.length, `Category ${catId} MUST have 0 duplicate .vde-qr-title labels`);
         assert.equal(titles.includes('射精与余韵'), false, `Category ${catId} must NOT render group name "射精与余韵" as button title`);
+    }
+
+    // 3a-2 (v1.4.6 Fix 1): Full QR hygiene audit — 0 STScript residuals, 0 getvar, 0 unclosed {{, 0 banned mobile emojis, 6 Ahui theaters intact, chastity_cage targets fixed
+    const qrAuditIssues = [];
+    const stScriptRe = /\/(?:setvar|send|trigger|echo|inject|input|buttons)\b/i;
+    const bannedEmojis = ['🪄', '🫳', '🪙', '🪞', '🪢', '🪪', '🫗', '🫣', '🫧', '🩲'];
+    const walkAudit = (p, node) => {
+        if (typeof node === 'string') {
+            if (stScriptRe.test(node)) qrAuditIssues.push(`st_cmd:${p}`);
+            if (node.toLowerCase().includes('getvar')) qrAuditIssues.push(`getvar:${p}`);
+            const openCnt = (node.match(/\{\{/g) || []).length;
+            const closeCnt = (node.match(/\}\}/g) || []).length;
+            if (openCnt !== closeCnt) qrAuditIssues.push(`unclosed_macro:${p}`);
+            for (const em of bannedEmojis) {
+                if (node.includes(em)) qrAuditIssues.push(`banned_emoji(${em}):${p}`);
+            }
+        } else if (Array.isArray(node)) {
+            node.forEach((v, idx) => walkAudit(`${p}[${idx}]`, v));
+        } else if (node && typeof node === 'object') {
+            for (const [k, v] of Object.entries(node)) walkAudit(`${p}.${k}`, v);
+        }
+    };
+    walkAudit('qr', qr);
+    assert.equal(qrAuditIssues.length, 0, `QR hygiene audit MUST have 0 issues, got: ${qrAuditIssues.slice(0, 8).join(', ')}`);
+
+    for (const ahuiLbl of ['小剧场·行李箱', '小剧场·NTL', '小剧场·窒息性爱', '小剧场·宠物游戏', '小剧场·虫交', '小剧场·子宫脱出']) {
+        const found = qr.categories.theaters.items.find(it => it.label === ahuiLbl);
+        assert.ok(found, `Missing restored Ahui 3000-word theater: ${ahuiLbl}`);
+        assert.equal(found.prompt.trim().startsWith('|'), false, `Theater ${ahuiLbl} must NOT start with stray |`);
+        assert.ok(found.prompt.includes('{{char}}') && found.prompt.includes('{{user}}'), `Theater ${ahuiLbl} must preserve intact {{char}} & {{user}} macros`);
+    }
+
+    const chastityGrp = qr.toyGroups.find(g => g.id === 'chastity_cage');
+    assert.ok(chastityGrp, 'Expected chastity_cage toyGroup');
+    assert.ok(chastityGrp.defaultPrompt.includes('为{{char}}戴上贞操带，封锁阴道入口'), `chastity_cage defaultPrompt must default to BG vaginal lock for {{char}}, got: ${chastityGrp.defaultPrompt}`);
+    for (const v of chastityGrp.variants) {
+        if (v.label === '锁阴茎' || v.label === '阴茎+尿道') {
+            assert.ok(v.prompt.includes('{{user}}'), `Chastity variant ${v.label} must target {{user}}`);
+        } else if (['锁阴道', '阴道+直肠', '锁尿道', '锁直肠', '尿道+直肠'].includes(v.label)) {
+            assert.ok(v.prompt.includes('{{char}}'), `Chastity variant ${v.label} must target {{char}}`);
+        }
     }
 
     // 3b. Conditional BL category hidden when UID 4947 OFF, shown when ON
@@ -730,15 +797,22 @@ await runGate(5, '22,769 全量 11×50 浏览 (UID>20000 无截断) + 零英文�
 
 // ==================== Gate 06 ====================
 await runGate(6, '本地 127.0.0.1:18080 反代 5 项兼容 + top_status_bus v2 + 切档防串写 + 零 origProseSnapshot + 按聊天隔离与瘦身存储', async () => {
-    // 6a. Model suffix split (-minimal/-low/-medium/-high/-xhigh) & Native thinkingConfig
-    const split1 = proxyMod.normalizeModelAndEffort('pg-gemini-4-carbon-xhigh', 'low', 'http://127.0.0.1:18080/v1');
+    // 6a (v1.4.6 Fix 2). Default suffix fidelity on 127.0.0.1:18080 + explicit forceSplit fallback & Native thinkingConfig
+    const keep1 = proxyMod.normalizeModelAndEffort('pg-gemini-4-carbon-high', 'auto', 'http://127.0.0.1:18080/v1');
+    assert.equal(keep1.model, 'pg-gemini-4-carbon-high', 'Default first pass must preserve suffixed alias on local proxy');
+    assert.equal(keep1.effort, null, 'Auto effort on suffixed alias must not inject conflicting reasoning_effort');
+    assert.equal(keep1.wasSplit, false);
+    assert.equal(keep1.suffixEffort, 'high');
+
+    const split1 = proxyMod.normalizeModelAndEffort('pg-gemini-4-carbon-xhigh', 'low', { baseUrl: 'http://127.0.0.1:18080/v1', forceSplit: true });
     assert.equal(split1.model, 'pg-gemini-4-carbon');
     assert.equal(split1.effort, 'xhigh');
     assert.equal(split1.wasSplit, true);
 
-    const split2 = proxyMod.normalizeModelAndEffort('pg-gemini-3-flash-high', 'medium', 'http://127.0.0.1:18080/v1');
+    const split2 = proxyMod.normalizeModelAndEffort('pg-gemini-3-flash-high', 'medium', 'http://127.0.0.1:18080/v1', { forceSplit: true });
     assert.equal(split2.model, 'pg-gemini-3-flash');
     assert.equal(split2.effort, 'high');
+    assert.equal(split2.wasSplit, true);
 
     const tc = proxyMod.buildNativeThinkingConfig('xhigh');
     assert.ok(tc && tc.thinkingBudget >= 16384, `Expected valid Native thinkingConfig for xhigh, got ${JSON.stringify(tc)}`);
@@ -809,15 +883,17 @@ await runGate(6, '本地 127.0.0.1:18080 反代 5 项兼容 + top_status_bus v2 
     proxyMod.setProxyQueueGapMsForTest(0);
     const prevFetch = globalThis.fetch;
     try {
-        // Normal run -> verify NO origProseSnapshot stored in extra
+        // Scenario A: Local proxy recognizes full suffixed alias -> 1st round sends exact `pg-gemini-4-carbon-high` and succeeds directly!
         stContext.chatId = 'v145_fc_guard_A';
         stContext.chatMetadata = {};
         stContext.chat = [{ name: '艾薇尔', is_user: false, is_system: false, swipe_id: 0, mes: '艾薇尔轻笑一声，“过来吧。”', extra: {} }];
         fcMod.FastChannel.clearCompletedFloors();
         fcMod.FastChannel.resetErrorFuse();
+        let aliasCallCount = 0;
         globalThis.fetch = async (url, init) => {
+            aliasCallCount += 1;
             const body = JSON.parse(init?.body || '{}');
-            assert.equal(body.model, 'pg-gemini-4-carbon', 'Local proxy request must strip -high suffix from model name');
+            assert.equal(body.model, 'pg-gemini-4-carbon-high', 'Local proxy 1st pass must preserve suffixed model alias');
             return {
                 ok: true,
                 status: 200,
@@ -828,11 +904,81 @@ await runGate(6, '本地 127.0.0.1:18080 反代 5 项兼容 + top_status_bus v2 
             };
         };
         const rec = await fcMod.FastChannel.runForFloor(0, { mode: 'both', force: true });
+        assert.equal(aliasCallCount, 1, 'Alias-capable proxy must succeed in 1 roundtrip');
         assert.ok(rec && rec.choices.length === 1);
         const savedPatch = fcMod.getFastChannelRecord(0, 0);
         assert.ok(savedPatch, 'Expected saved FastChannel patch');
         assert.equal('origProseSnapshot' in savedPatch, false, 'FastChannel patch MUST NOT store bloated origProseSnapshot');
         assert.ok(typeof savedPatch.annotatedHash === 'string' && savedPatch.origProseLength > 0, 'FastChannel patch must store lightweight annotatedHash + origProseLength');
+
+        // Scenario B: Local proxy only recognizes base model -> 1st round 404/503 no-available-channel -> auto-splits suffix + reasoning_effort and succeeds on retry!
+        stContext.chatId = 'v146_fc_fallback_split';
+        stContext.chatMetadata = {};
+        stContext.chat = [{ name: '艾薇尔', is_user: false, is_system: false, swipe_id: 0, mes: '艾薇尔轻叹一声，“别发呆了。”', extra: {} }];
+        fcMod.FastChannel.clearCompletedFloors();
+        fcMod.FastChannel.resetErrorFuse();
+        const seenAttempts = [];
+        globalThis.fetch = async (url, init) => {
+            const body = JSON.parse(init?.body || '{}');
+            seenAttempts.push({ model: body.model, effort: body.reasoning_effort });
+            if (body.model === 'pg-gemini-4-carbon-high') {
+                return {
+                    ok: false,
+                    status: 503,
+                    statusText: 'Service Unavailable',
+                    headers: { get: () => 'application/json' },
+                    text: async () => JSON.stringify({ error: { message: 'No available channel for model pg-gemini-4-carbon-high' } }),
+                };
+            }
+            assert.equal(body.model, 'pg-gemini-4-carbon', 'Fallback retry must split -high suffix to base model');
+            assert.equal(body.reasoning_effort, 'high', 'Fallback retry must inject split reasoning_effort=high');
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: () => 'application/json' },
+                text: async () => JSON.stringify({
+                    choices: [{ message: { content: '<sigea_choices>\n1. 希恩握住她的手。\n</sigea_choices>' }, finish_reason: 'stop' }],
+                }),
+            };
+        };
+        const recFallback = await fcMod.FastChannel.runForFloor(0, { mode: 'choices', force: true });
+        assert.ok(recFallback && recFallback.choices.length === 1, 'Fallback split retry must succeed transparently');
+        assert.equal(seenAttempts.length, 2, 'Expected exactly 2 requests: suffixed alias -> split base model retry');
+        assert.equal(seenAttempts[0].model, 'pg-gemini-4-carbon-high');
+        assert.equal(seenAttempts[1].model, 'pg-gemini-4-carbon');
+        assert.equal(seenAttempts[1].effort, 'high');
+
+        // Scenario C: AssistantManager 404 model_not_found -> splits suffix + attaches reasoning_effort & succeeds!
+        const asstMod = await import('../modules/assistant_manager.js');
+        const asstAttempts = [];
+        globalThis.fetch = async (url, init) => {
+            const body = JSON.parse(init?.body || '{}');
+            asstAttempts.push({ model: body.model, effort: body.reasoning_effort });
+            if (body.model === 'pg-gemini-4-carbon-xhigh') {
+                return {
+                    ok: false,
+                    status: 404,
+                    statusText: 'Not Found',
+                    headers: { get: () => 'application/json' },
+                    text: async () => JSON.stringify({ error: { message: 'model_not_found: pg-gemini-4-carbon-xhigh' } }),
+                };
+            }
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: () => 'application/json' },
+                text: async () => JSON.stringify({ choices: [{ message: { content: '测试回复成功' }, finish_reason: 'stop' }] }),
+            };
+        };
+        const asstOut = await asstMod.assistantManager.executeApiRequest(
+            { apiType: 'openai', body: { model: 'pg-gemini-4-carbon-xhigh', messages: [{ role: 'user', content: 'hi' }] } },
+            { apiConfigOverride: { apiType: 'openai', baseUrl: 'http://127.0.0.1:18080/v1', apiKey: 'sk-local', model: 'pg-gemini-4-carbon-xhigh' } }
+        );
+        assert.equal(asstOut, '测试回复成功');
+        assert.equal(asstAttempts.length, 2);
+        assert.equal(asstAttempts[0].model, 'pg-gemini-4-carbon-xhigh');
+        assert.equal(asstAttempts[1].model, 'pg-gemini-4-carbon');
+        assert.equal(asstAttempts[1].effort, 'xhigh');
 
         // Cross-chat switch mid-flight -> write MUST be discarded
         stContext.chatId = 'v145_fc_guard_B';

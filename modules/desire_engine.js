@@ -69,6 +69,7 @@ import {
     extractUpstreamHttpError,
     isCorsOrNetworkFetchError,
     tryTavernBackendFallback,
+    MODEL_NOT_FOUND_RETRY_RE,
 } from './local_proxy_adapter.js';
 import { setTopStatusSlot, clearTopStatusSlot } from './top_status_bus.js';
 import {
@@ -4318,10 +4319,10 @@ export const DesireEngine = {
                     const { patch } = this.extractAndStripStatePatch(text);
                     return { ok: Boolean(patch), text, patch, viaBackendFallback: true };
                 }
-                if (!resp.ok && (resp.status === 400 || resp.status === 404)) {
+                if (!resp.ok && (resp.status === 400 || resp.status === 404 || resp.status === 503)) {
                     const errInfo = await extractUpstreamHttpError(resp);
-                    // Suffix split retry if upstream rejected a suffixed model name on non-local proxy
-                    if (!norm.wasSplit && /model.*not\s*found|unknown\s*model|invalid\s*model/i.test(errInfo.detail || '')) {
+                    // Suffix split retry if upstream rejected a suffixed model name (model-not-found / no-available-channel)
+                    if (!norm.wasSplit && MODEL_NOT_FOUND_RETRY_RE.test(errInfo.detail || '')) {
                         const forced = normalizeModelAndEffort(model, rawEffort === 'none' ? '' : rawEffort, { forceSplit: true });
                         if (forced.wasSplit) {
                             reqObj = buildRequest(forced.model, forced.effort);

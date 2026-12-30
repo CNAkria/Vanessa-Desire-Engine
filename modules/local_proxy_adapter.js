@@ -6,6 +6,7 @@
 import { getSTContext } from './storage.js';
 
 export const VALID_REASONING_EFFORTS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
+export const MODEL_NOT_FOUND_RETRY_RE = /model.*not\s*found|unknown\s*model|invalid\s*model|does\s*not\s*exist|no\s*available\s*channel|model_not_found|未找到模型|无可用渠道/i;
 
 const DEFAULT_PROXY_GAP_MS = 900;
 let configuredProxyGapMs = DEFAULT_PROXY_GAP_MS;
@@ -170,36 +171,36 @@ export function enqueueProxyRequest(baseUrl, taskFn, { signal = null, gapMs = nu
 }
 
 /**
- * Split reasoning-effort suffix from model name (e.g. `pg-gemini-4-carbon-high` -> `pg-gemini-4-carbon` + `high`,
- * `pg-gemini-4-carbon-xhigh` -> `pg-gemini-4-carbon` + `xhigh`).
- * Auto-splits for local/same-origin proxies or when `forceSplit` is true (e.g. retry after model-not-found).
+ * Normalize model name & reasoning effort with lossless-first fidelity and explicit fallback splitting:
+ * - Default first pass (`forceSplit: false`): preserves user-selected full model name (including suffixed proxy aliases
+ *   such as `pg-gemini-4-carbon-high` on `127.0.0.1:18080`), while recording `suffixEffort` for automatic retry if
+ *   upstream returns model-not-found / no-available-channel (400/404/503).
+ * - Fallback split pass (`forceSplit: true`): strips `-(xhigh|high|medium|low|minimal)` suffix into base `model` + `effort`
+ *   with `wasSplit: true`.
  */
 export function normalizeModelAndEffort(modelName, reasoningEffort = null, baseUrlOrOpts = '', opts = {}) {
-    let baseUrl = '';
     let forceSplit = false;
     if (baseUrlOrOpts && typeof baseUrlOrOpts === 'object') {
-        baseUrl = String(baseUrlOrOpts.baseUrl || '');
         forceSplit = Boolean(baseUrlOrOpts.forceSplit);
     } else {
-        baseUrl = String(baseUrlOrOpts || '');
         forceSplit = Boolean(opts?.forceSplit);
     }
     const rawModel = String(modelName || '').trim();
     const rawEffort = reasoningEffort !== null && reasoningEffort !== undefined
         ? String(reasoningEffort).trim().toLowerCase()
         : '';
-    const cleanEffort = VALID_REASONING_EFFORTS.includes(rawEffort)
-        ? (rawEffort === 'none' ? null : rawEffort)
-        : null;
+    const cleanEffort = (!rawEffort || rawEffort === 'auto' || rawEffort === 'none')
+        ? null
+        : (VALID_REASONING_EFFORTS.includes(rawEffort) ? rawEffort : null);
 
     if (!rawModel) {
         return { model: '', effort: cleanEffort, wasSplit: false, suffixEffort: null };
     }
 
     const suffixMatch = rawModel.match(/^(.+?)-(xhigh|high|medium|low|minimal)$/i);
-    if (suffixMatch && (forceSplit || isLocalOrSameOriginProxy(baseUrl))) {
+    const suffixEffort = suffixMatch ? suffixMatch[2].toLowerCase() : null;
+    if (suffixMatch && forceSplit) {
         const baseModel = suffixMatch[1].trim();
-        const suffixEffort = suffixMatch[2].toLowerCase();
         if (baseModel) {
             return {
                 model: baseModel,
@@ -214,7 +215,7 @@ export function normalizeModelAndEffort(modelName, reasoningEffort = null, baseU
         model: rawModel,
         effort: cleanEffort,
         wasSplit: false,
-        suffixEffort: suffixMatch ? suffixMatch[2].toLowerCase() : null,
+        suffixEffort,
     };
 }
 

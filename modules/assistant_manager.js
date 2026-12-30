@@ -67,6 +67,7 @@ import {
     extractUpstreamHttpError,
     isCorsOrNetworkFetchError,
     tryTavernBackendFallback,
+    MODEL_NOT_FOUND_RETRY_RE,
 } from './local_proxy_adapter.js';
 
 export class SoftRefusalError extends Error {
@@ -639,18 +640,26 @@ export const assistantManager = {
         if (!response.ok) {
             const errInfo = await extractUpstreamHttpError(response);
             const errText = errInfo.detail || '';
-            // Auto-split model effort suffix retry on non-local proxy 400/404 model-not-found
+            // Auto-split model effort suffix retry on 400/404/503 model-not-found or no-available-channel
             if (
                 allowSuffixSplitRetry &&
                 !norm.wasSplit &&
-                (response.status === 400 || response.status === 404) &&
-                /model.*not\s*found|unknown\s*model|invalid\s*model/i.test(errText)
+                (response.status === 400 || response.status === 404 || response.status === 503) &&
+                MODEL_NOT_FOUND_RETRY_RE.test(errText)
             ) {
                 const forced = normalizeModelAndEffort(rawModel, payloadMeta.body?.reasoning_effort || '', { forceSplit: true });
                 if (forced.wasSplit) {
-                    const nextBody = payloadMeta.apiType === 'openai'
-                        ? { ...payloadMeta.body, model: forced.model, ...(forced.effort ? { reasoning_effort: forced.effort } : {}) }
-                        : payloadMeta.body;
+                    let nextBody;
+                    if (payloadMeta.apiType === 'openai') {
+                        nextBody = { ...payloadMeta.body, model: forced.model, ...(forced.effort ? { reasoning_effort: forced.effort } : {}) };
+                    } else {
+                        const nextGen = { ...(payloadMeta.body?.generationConfig || {}) };
+                        if (forced.effort && !nextGen.thinkingConfig) {
+                            const tc = buildNativeThinkingConfig(forced.effort);
+                            if (tc) nextGen.thinkingConfig = tc;
+                        }
+                        nextBody = { ...payloadMeta.body, generationConfig: nextGen };
+                    }
                     return this.executeApiRequest(
                         { ...payloadMeta, body: nextBody, reasoningEffort: forced.effort || payloadMeta.reasoningEffort },
                         {

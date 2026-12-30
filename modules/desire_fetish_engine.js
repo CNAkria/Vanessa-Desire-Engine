@@ -1,11 +1,11 @@
-// modules/desire_fetish_engine.js — Vanessa Desire Engine v1.4.5
+// modules/desire_fetish_engine.js — Vanessa Desire Engine v1.4.6
 // 1:1 Deterministic Non-Random Fetish Encyclopedia Engine (3,074 entries across 26 A~Z volumes).
 // Zero Math.random(): pinned entries 100% injected; keyword-triggered entries deterministically injected
 // with erotic-context secondary gate & self-contained "性癖..." tag bypass; <3ms 2-char inverted index scan.
 
 import { expandLocalPromptMacros } from './local_proxy_adapter.js';
 
-export const FETISH_INDEX_VERSION = '1.4.5';
+export const FETISH_INDEX_VERSION = '1.4.6';
 const FETISH_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vde_fetish_encyclopedia.json.gz';
 
 let fetishCompiled = null;
@@ -72,7 +72,7 @@ function buildFetishIndex(raw) {
     const volumes = Array.isArray(raw.volumes) ? raw.volumes.map(v => ({ ...v })) : [];
     const eroticSecondary = (Array.isArray(raw.eroticContextSecondary) ? raw.eroticContextSecondary : [])
         .map(s => String(s || '').trim().toLowerCase())
-        .filter(Boolean);
+        .filter(s => Boolean(s) && s !== '性癖');
 
     const singleCharMap = new Map(); // 1-char -> entry[]
     const prefix2KeyMap = new Map(); // 2-char -> Map<lowKey, { lowKey, rawKey, len, isSelfTag, entries }>

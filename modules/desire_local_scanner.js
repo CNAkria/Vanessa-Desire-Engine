@@ -1,4 +1,4 @@
-// modules/desire_local_scanner.js — Vanessa Desire Engine v1.4.5 Ultra-Fast Local Worldbook Engine
+// modules/desire_local_scanner.js — Vanessa Desire Engine v1.4.6 Ultra-Fast Local Worldbook Engine
 // 0-API, 2~5ms in-memory scanning over all 22,769 entries with deduplicated secondary regex evaluation,
 // L1/L2 relay gate resolution, row[15] reqGateUid red-lock firewall, tiered latest-user boost (×45/×18/×3.5),
 // local {{random}}/{{user}}/{{char}} macro expansion with non-BG branch scrubbing, V9 core priority,
@@ -7,7 +7,7 @@
 import { getSTContext } from './storage.js';
 import { expandLocalPromptMacros } from './local_proxy_adapter.js';
 
-export const FAST_INDEX_VERSION = '1.4.5';
+export const FAST_INDEX_VERSION = '1.4.6';
 const FAST_INDEX_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vde_fast_index.json.gz';
 const FULL_BOOK_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 

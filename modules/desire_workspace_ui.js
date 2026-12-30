@@ -197,11 +197,11 @@ export async function ensureQrScenesLoaded({ force = false } = {}) {
     if (qrScenesCache && !force) return qrScenesCache;
     if (qrScenesPromise && !force) return qrScenesPromise;
     qrScenesPromise = (async () => {
-        let href = `${QR_SCENES_FALLBACK_URL}?v=1.4.5`;
+        let href = `${QR_SCENES_FALLBACK_URL}?v=1.4.6`;
         try {
             if (import.meta && import.meta.url) {
                 const u = new URL('../assets/vde_qr_scenes.json.gz', import.meta.url);
-                u.searchParams.set('v', '1.4.5');
+                u.searchParams.set('v', '1.4.6');
                 href = u.href;
             }
         } catch { /* fallback */ }
@@ -3542,12 +3542,12 @@ export const DesireWorkspace = {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.5.json';
+                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.6.json';
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 4000);
-                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.5.json', showToast);
+                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.6.json', showToast);
                 } catch (err) {
                     this.showLocalToast(root, `浏览器导出受限：${err?.message || '未知错误'}`, showToast);
                 }
@@ -4377,12 +4377,12 @@ export const DesireWorkspace = {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = '梵妮莎性癖百科_3074条_v1.4.5.json';
+                    a.download = '梵妮莎性癖百科_3074条_v1.4.6.json';
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 4000);
-                    this.showLocalToast(root, '已触发下载：梵妮莎性癖百科_3074条_v1.4.5.json', showToast);
+                    this.showLocalToast(root, '已触发下载：梵妮莎性癖百科_3074条_v1.4.6.json', showToast);
                 } catch (err) {
                     this.showLocalToast(root, `导出受限：${err?.message || '未知错误'}`, showToast);
                 }
