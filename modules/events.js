@@ -21,6 +21,7 @@ import {
     getDesireWorldbookStatus,
     hasCachedDesireWorldbook,
     syncBuiltinWorldbookGlobalActivation,
+    unmountBuiltinGlobalWorldbookOnly,
 } from './desire_worldbook_bridge.js';
 import { syncDesirePrompts, clearDesirePrompts, applyPostHistoryAuthorityOnPromptReady } from './desire_prompt_composer.js';
 
@@ -215,30 +216,38 @@ export const EventManager = {
             clearWorldbookCache();
             clearDesireWorldbookCache();
             DesireEngine.onChatChanged();
-            const masterOn = getDesireState().engineMasterEnabled !== false;
-            syncBuiltinWorldbookGlobalActivation(masterOn).catch?.(() => {});
-            if (masterOn) {
+            const deNow = getDesireState();
+            const masterOn = deNow.engineMasterEnabled !== false;
+            const isNativeMode = deNow.worldbookEngineMode === 'native_worldbook';
+            if (masterOn && isNativeMode) {
+                syncBuiltinWorldbookGlobalActivation(true).catch?.(() => {});
                 const wbSt = getDesireWorldbookStatus();
                 const activeBook = wbSt.bookName || wbSt.configuredBookName || BUILTIN_WORLDBOOK_NAME;
                 if (activeBook && !hasCachedDesireWorldbook(activeBook)) {
                     fetchDesireWorldbook(activeBook, { forceRefresh: false }).catch(() => {});
                 }
+            } else {
+                // Never stealth-mount 70MB native worldbook in local_fast mode or when master toggle is OFF
+                syncBuiltinWorldbookGlobalActivation(false).catch?.(() => {});
+                unmountBuiltinGlobalWorldbookOnly().catch?.(() => {});
             }
             assistantManager.clearAutoEvaluatedSwipes();
             assistantManager.onChatChanged();
             FastChannel.clearCompletedFloors();
             syncThoughtFoldPrompt();
             syncDesirePrompts();
-            try {
-                const curChat = getSTContext()?.chat || [];
-                for (let i = curChat.length - 1; i >= 0; i--) {
-                    const m = curChat[i];
-                    if (m && !m.is_user && !m.is_system && m.mes) {
-                        DesireEngine.parseFloorLiveStatus(m.mes);
-                        break;
+            if (masterOn) {
+                try {
+                    const curChat = getSTContext()?.chat || [];
+                    for (let i = curChat.length - 1; i >= 0; i--) {
+                        const m = curChat[i];
+                        if (m && !m.is_user && !m.is_system && m.mes) {
+                            DesireEngine.parseFloorLiveStatus(m.mes);
+                            break;
+                        }
                     }
-                }
-            } catch { /* ignore */ }
+                } catch { /* ignore */ }
+            }
             setTimeout(() => {
                 this.ui?.mountTopbarEntry?.();
                 this.ui?.mountWandMenuEntry?.();
@@ -304,13 +313,15 @@ export const EventManager = {
                         }, 180);
                     }
 
-                    // Vanessa Desire Engine: burn single-turn micro queue ONLY on valid non-error floor & run post-floor update
-                    DesireEngine.clearMicroQueue();
-                    const swipeIdForVde = getCurrentFloorSwipeId(lastIdx);
-                    DesireEngine.onFloorGenerated(lastIdx, swipeIdForVde, rawFloorMes).then(() => {
-                        syncDesirePrompts();
-                        OptionDock.mountOrUpdate();
-                    }).catch(() => {});
+                    // Vanessa Desire Engine: strictly skipped when master switch is OFF (0 background scan / 0 achievements / 0 state API)
+                    if (getDesireState().engineMasterEnabled !== false) {
+                        DesireEngine.clearMicroQueue();
+                        const swipeIdForVde = getCurrentFloorSwipeId(lastIdx);
+                        DesireEngine.onFloorGenerated(lastIdx, swipeIdForVde, rawFloorMes).then(() => {
+                            syncDesirePrompts();
+                            OptionDock.mountOrUpdate();
+                        }).catch(() => {});
+                    }
 
                     // Channel B (Off-Scene / Companion Commentary): independent probabilistic roll
                     const freq = Number(userState.commentFrequency);

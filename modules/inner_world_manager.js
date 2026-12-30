@@ -158,7 +158,7 @@ export const InnerWorldManager = {
                         <i class="${icon}"></i> ${title}
                     </div>
                     ${hasWarning ? `
-                        <div class="consistency-warning-icon" title="检测到数据不一致！参考基准 [${warningDetail}]" style="color:#ff0055; animation: pulse 1s infinite; cursor:help;">
+                        <div class="consistency-warning-icon" title="检测到数据不一致，参考基准 [${warningDetail}]" style="color:#ff0055; animation: pulse 1s infinite; cursor:help;">
                             <i class="fa-solid fa-triangle-exclamation"></i>
                         </div>
                     ` : ''}
@@ -587,19 +587,23 @@ export const InnerWorldManager = {
                 if (cell === null || cell === undefined || cell === '' || cell === '-' || cell === '0') return '';
 
                 const isPlaceholder = cell === '数据未写入';
+                const escCell = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                const safeHeader = escCell(header || `属性_${colIndex}`);
+                const safeHeaderAttr = escCell(header || `未命名属性_${colIndex}`);
+                const safeCell = escCell(cell);
 
                 return `
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:4px 0; border-bottom:1px solid rgba(128,128,128,0.1);">
-                        <span style="color:inherit; opacity:0.5; font-size:10px; flex-shrink:0; padding-top:1px; font-family:'Share Tech Mono'; font-weight:bold;">${header || `属性_${colIndex}`}</span>
+                        <span style="color:inherit; opacity:0.5; font-size:10px; flex-shrink:0; padding-top:1px; font-family:'Share Tech Mono'; font-weight:bold;">${safeHeader}</span>
                         <div class="clickable-fill" 
-                             data-table-id="${tableId}"
+                             data-table-id="${escCell(tableId)}"
                              data-row-index="${rowIndex}"
                              data-col-index="${colIndex}"
-                             data-header="${header || `未命名属性_${colIndex}`}" 
-                             data-val="${cell}" 
-                             title="单元格操作: ${header || `未命名属性_${colIndex}`}" 
+                             data-header="${safeHeaderAttr}" 
+                             data-val="${safeCell}" 
+                             title="单元格操作: ${safeHeaderAttr}" 
                              style="color:inherit; opacity:${isPlaceholder ? '0.3' : '1'}; font-size:11px; text-align:right; word-break:break-all; cursor:pointer; background:${isPlaceholder ? 'transparent' : 'rgba(128,128,128,0.1)'}; padding:1px 6px; border-radius:3px; transition:all 0.1s; font-weight:700; ${isPlaceholder ? 'font-style:italic;' : ''}">
-                            ${cell}
+                            ${safeCell}
                         </div>
                     </div>
                 `;
@@ -640,16 +644,14 @@ export const InnerWorldManager = {
      * 绑定事件
      */
     bindEvents(container, showBubbleMethod, showStatusMethod) {
-        // 1. 全域链路概览折叠切换
+        const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        // 1. 全域链路概览折叠切换 (use click only so mobile touch scrolling is never blocked)
         const collapseTrigger = container.querySelector('.dash-collapse-trigger');
         if (collapseTrigger) {
-            ['click', 'touchstart'].forEach(evt => {
-                collapseTrigger.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    this.isDashCollapsed = !this.isDashCollapsed;
-                    this.renderDashboardOnly(container, showBubbleMethod, showStatusMethod);
-                });
+            collapseTrigger.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.isDashCollapsed = !this.isDashCollapsed;
+                this.renderDashboardOnly(container, showBubbleMethod, showStatusMethod);
             });
         }
 
@@ -720,48 +722,39 @@ export const InnerWorldManager = {
         }
 
         container.querySelectorAll('.inner-tab').forEach(tab => {
-            ['click', 'touchstart'].forEach(evt => {
-                tab.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    const id = tab.getAttribute('data-id');
-                    this.activeTableId = id;
-                    this.render(container, showBubbleMethod, showStatusMethod);
-                });
+            tab.addEventListener('click', () => {
+                const id = tab.getAttribute('data-id');
+                this.activeTableId = id;
+                this.render(container, showBubbleMethod, showStatusMethod);
             });
         });
 
         const refreshBtn = container.querySelector('#inner-refresh-btn');
         if (refreshBtn) {
-            ['click', 'touchstart'].forEach(evt => {
-                refreshBtn.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    this.render(container, showBubbleMethod, showStatusMethod);
-                    showStatusMethod?.("矩阵感知重置完毕", "var(--l-cyan)");
-                });
+            refreshBtn.addEventListener('click', () => {
+                this.render(container, showBubbleMethod, showStatusMethod);
+                showStatusMethod?.("矩阵感知重置完毕", "var(--l-cyan)");
             });
         }
 
         const openNativeBtn = container.querySelector('#inner-open-native-btn');
         if (openNativeBtn) {
-            ['click', 'touchstart'].forEach(evt => {
-                openNativeBtn.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (window.toastr) window.toastr.info('正在唤醒原生编辑器...');
-                    
-                    const api = getSafeAcuApi();
-                    
-                    if (api && api.openVisualizer) {
-                        api.openVisualizer();
-                    } else {
-                        window.dispatchEvent(new CustomEvent('acu:open_visualizer'));
-                        setTimeout(() => {
-                            if (!document.querySelector('.acu-modal')) {
-                                showStatusMethod?.("未探测到原生编辑器接口，请确保已安装相应插件", "#e74c3c");
-                            }
-                        }, 100);
-                    }
-                });
+            openNativeBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (window.toastr) window.toastr.info('正在唤醒原生编辑器...');
+
+                const api = getSafeAcuApi();
+
+                if (api && api.openVisualizer) {
+                    api.openVisualizer();
+                } else {
+                    window.dispatchEvent(new CustomEvent('acu:open_visualizer'));
+                    setTimeout(() => {
+                        if (!document.querySelector('.acu-modal')) {
+                            showStatusMethod?.("未探测到原生编辑器接口，请确保已安装相应插件", "#e74c3c");
+                        }
+                    }, 100);
+                }
             });
         }
 
@@ -790,88 +783,71 @@ export const InnerWorldManager = {
 
         const syncBtn = container.querySelector('#inner-sync-btn');
         if (syncBtn) {
-            ['click', 'touchstart'].forEach(evt => {
-                syncBtn.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    syncCoreLogic();
-                });
+            syncBtn.addEventListener('click', () => {
+                syncCoreLogic();
             });
         }
 
         const headerSyncBtn = container.querySelector('#inner-header-sync-btn');
         if (headerSyncBtn) {
-            ['click', 'touchstart'].forEach(evt => {
-                headerSyncBtn.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    syncCoreLogic();
-                });
+            headerSyncBtn.addEventListener('click', () => {
+                syncCoreLogic();
             });
         }
 
         // 3. 样式切换绑定
         container.querySelectorAll('.style-dot').forEach(dot => {
-            ['click', 'touchstart'].forEach(evt => {
-                dot.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const style = dot.dataset.style;
-                    userState.dashboardStyle = style;
-                    saveState();
-                    
-                    // 判断当前是在侧边栏还是正文嵌入
-                    const isSidebar = container.classList.contains('inner-world-container') || container.querySelector('.inner-world-container');
-                    if (isSidebar) {
-                        // 如果在侧边栏，重新渲染整个里世界界面
-                        const sidebarRoot = container.classList.contains('inner-world-container') ? container.parentElement : container;
-                        this.render(sidebarRoot, showBubbleMethod, showStatusMethod);
-                    } else {
-                        // 如果在正文，只重新渲染看板
-                        this.renderDashboardOnly(container, showBubbleMethod, showStatusMethod);
-                    }
-                    
-                    showStatusMethod?.(`已切换至 ${dot.title} 风格`, "var(--l-cyan)");
-                });
+            dot.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const style = dot.dataset.style;
+                userState.dashboardStyle = style;
+                saveState();
+
+                // 判断当前是在侧边栏还是正文嵌入
+                const isSidebar = container.classList.contains('inner-world-container') || container.querySelector('.inner-world-container');
+                if (isSidebar) {
+                    const sidebarRoot = container.classList.contains('inner-world-container') ? container.parentElement : container;
+                    this.render(sidebarRoot, showBubbleMethod, showStatusMethod);
+                } else {
+                    this.renderDashboardOnly(container, showBubbleMethod, showStatusMethod);
+                }
+
+                showStatusMethod?.(`已切换至 ${dot.title} 风格`, "var(--l-cyan)");
             });
         });
 
-        // 汇总仪表盘弹出气泡 UI
+        // 汇总仪表盘弹出气泡 UI (click-only so touch scrolling across dashboard cells is never blocked)
         container.querySelectorAll('.dashboard-pop-trigger').forEach(item => {
-            ['click', 'touchstart'].forEach(evt => {
-                item.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const slotId = item.dataset.slot;
-                    const title = item.dataset.title;
-                    const tableId = item.dataset.tableId;
-                    const rowIndex = parseInt(item.dataset.rowIndex);
-                    const colIndex = parseInt(item.dataset.colIndex);
-                    const val = item.dataset.val;
+            item.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const slotId = item.dataset.slot;
+                const title = item.dataset.title;
+                const tableId = item.dataset.tableId;
+                const rowIndex = parseInt(item.dataset.rowIndex);
+                const colIndex = parseInt(item.dataset.colIndex);
+                const val = item.dataset.val || '';
 
-                    if (slotId === 'core' || slotId === 'world') {
-                        const cleanVal = val.split(' | ').map(v => `<div style="margin-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:6px;">${v}</div>`).join('');
-                        this.showDataPopup(title, cleanVal, showStatusMethod);
-                        return;
-                    }
+                if (slotId === 'core' || slotId === 'world') {
+                    const cleanVal = val.split(' | ').map(v => `<div style="margin-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:6px;">${escHtml(v)}</div>`).join('');
+                    this.showDataPopup(title, cleanVal, showStatusMethod);
+                    return;
+                }
 
-                    this.showQuickBubble(e, tableId, rowIndex, colIndex, title, val, showStatusMethod);
-                });
+                this.showQuickBubble(e, tableId, rowIndex, colIndex, title, val, showStatusMethod);
             });
         });
 
-        // 快速操作菜单 (仅限详细表格视图)
+        // 快速操作菜单 (仅限详细表格视图, click-only so mobile table scrolling stays fluid)
         container.querySelectorAll('.clickable-fill').forEach(item => {
-            ['click', 'touchstart'].forEach(evt => {
-                item.addEventListener(evt, (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const tableId = item.dataset.tableId;
-                    const rowIndex = parseInt(item.dataset.rowIndex);
-                    const colIndex = parseInt(item.dataset.colIndex);
-                    const title = item.dataset.header || 'DATA';
-                    const val = item.dataset.val || ''; 
-                    
-                    this.showActionMenu(e, tableId, rowIndex, colIndex, title, val, showStatusMethod);
-                });
+            item.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const tableId = item.dataset.tableId;
+                const rowIndex = parseInt(item.dataset.rowIndex);
+                const colIndex = parseInt(item.dataset.colIndex);
+                const title = item.dataset.header || 'DATA';
+                const val = item.dataset.val || '';
+
+                this.showActionMenu(e, tableId, rowIndex, colIndex, title, val, showStatusMethod);
             });
         });
     },
@@ -1048,7 +1024,8 @@ export const InnerWorldManager = {
     },
 
     showEditDialog(tableId, rowIndex, colIndex, title, value, showStatusMethod) {
-        this.showDataPopup(`编辑属性: ${title}`, `<textarea id="edit-cell-content" style="width:100%; height:140px; background:#000; color:#fff; border:1px solid var(--l-cyan); padding:10px; font-size:12px; border-radius:4px; outline:none; font-family:inherit; box-sizing:border-box;">${String(value ?? '').replace(/</g, '&lt;')}</textarea>`, showStatusMethod, async () => {
+        const escTa = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        this.showDataPopup(`编辑属性: ${title}`, `<textarea id="edit-cell-content" style="width:100%; height:140px; background:#000; color:#fff; border:1px solid var(--l-cyan); padding:10px; font-size:12px; border-radius:4px; outline:none; font-family:inherit; box-sizing:border-box;">${escTa(value)}</textarea>`, showStatusMethod, async () => {
             const newVal = document.getElementById('edit-cell-content')?.value ?? '';
             const db = this.getExternalDB();
             if (db && db[tableId] && db[tableId].content[rowIndex + 1]) {
@@ -1066,12 +1043,13 @@ export const InnerWorldManager = {
         const headers = db[tableId].content[0] || [];
         const row = db[tableId].content[rowIndex + 1];
         if (!row) return;
+        const escTa = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const junk = ['id', 'uuid', '__v', '序号', 'index', 'idx', 'column', '字段'];
         const itemsHtml = row.map((cell, i) => {
             if (i === 0) return '';
             const h = String(headers[i] || '');
             if (junk.some(k => h.toLowerCase().includes(k))) return '';
-            return `<div style="margin-bottom:10px;"><div style="font-size:10px; color:#888; margin-bottom:3px; font-family:'Share Tech Mono', monospace;">[ ${h || '未定义属性_' + i} ]</div><textarea class="card-edit-field" data-idx="${i}" style="width:100%; min-height:48px; background:rgba(0,0,0,0.65); color:#eee; border:1px solid rgba(255,255,255,0.12); padding:8px; border-radius:4px; font-size:12px; box-sizing:border-box; font-family:inherit;">${String(cell ?? '').replace(/</g, '&lt;')}</textarea></div>`;
+            return `<div style="margin-bottom:10px;"><div style="font-size:10px; color:#888; margin-bottom:3px; font-family:'Share Tech Mono', monospace;">[ ${escTa(h || '未定义属性_' + i)} ]</div><textarea class="card-edit-field" data-idx="${i}" style="width:100%; min-height:48px; background:rgba(0,0,0,0.65); color:#eee; border:1px solid rgba(255,255,255,0.12); padding:8px; border-radius:4px; font-size:12px; box-sizing:border-box; font-family:inherit;">${escTa(cell)}</textarea></div>`;
         }).join('');
         this.showDataPopup(`整体重构: 节点_${rowIndex + 1}`, itemsHtml, showStatusMethod, async () => {
             document.querySelectorAll('.inner-data-popup-overlay .card-edit-field').forEach(ta => {

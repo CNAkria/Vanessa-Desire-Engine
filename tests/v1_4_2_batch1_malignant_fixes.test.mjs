@@ -564,8 +564,8 @@ await runGate(4, '.jsonl 稀疏快照 _v:2 体积缩减 >80%、切楼删楼 100%
 // Gate 05: UI Hard Flaws A & B + Version v1.4.2 Sync
 await runGate(5, 'UI 硬伤修复：着色底栏调色盘默认折叠、伴生剧场条跨刷新强制收起、移动端几何防崩坏与 v1.4.2 同步', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.4.4');
-    assert.equal(configMod.EXTENSION_VERSION, '1.4.4');
+    assert.equal(manifest.version, '1.4.5');
+    assert.equal(configMod.EXTENSION_VERSION, '1.4.5');
 
     // Hard Flaw B: validateState forces theaterExpanded = false on boot/refresh
     stContext.extensionSettings.vanessa_desire_engine.global.theaterExpanded = true;
@@ -600,7 +600,7 @@ await runGate(5, 'UI 硬伤修复：着色底栏调色盘默认折叠、伴生�
     const dockEl = mockDocument.querySelector('[data-sw-void-core="1"]');
     assert.ok(dockEl, 'Bottom dock must mount');
     const headerEl = dockEl.querySelector('.sw-vc-header');
-    assert.ok(headerEl && headerEl.innerHTML.includes('v1.4.4'), 'Bottom dock header must stamp dynamic v1.4.4');
+    assert.ok(headerEl && headerEl.innerHTML.includes('v1.4.5'), 'Bottom dock header must stamp dynamic v1.4.5');
     const toggleBtn = dockEl.querySelector('.sw-vc-palette-toggle');
     assert.ok(toggleBtn, 'Colorizer tab must render .sw-vc-palette-toggle collapse bar');
     assert.ok(toggleBtn.innerHTML.includes('角色配色微调盘') && toggleBtn.innerHTML.includes('展开 ▾'));

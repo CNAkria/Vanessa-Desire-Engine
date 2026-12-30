@@ -1,13 +1,14 @@
-// Shared idempotent top adaptive 1/2/3-block status bar bus across Luker plugins.
+// Shared idempotent top adaptive 1/2/3-block status bar bus across Luker plugins (v2: cancel button & watchdog).
 // Safe in both browser/WebView and headless Node test environments.
 
 const GLOBAL_BUS_KEY = '__LUKER_TOP_STATUS_BAR__';
-const BUS_VERSION = 1;
+export const BUS_VERSION = 2;
 const DOCK_ID = 'luker-top-status-dock';
 const STYLE_ID = 'luker-top-status-dock-style';
+const DEFAULT_WATCHDOG_TIMEOUT_MS = 95000;
 
 function stripExcl(value) {
-  return String(value ?? '').replace(/[！!]+/g, '').trim();
+  return String(value ?? '').replace(/[\uFF01!]+/g, '').trim();
 }
 
 function buildBusStylesCss() {
@@ -84,6 +85,13 @@ function buildBusStylesCss() {
   letter-spacing: 0.01em;
 }
 
+#${DOCK_ID} .ltsb-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 #${DOCK_ID} .ltsb-badge {
   flex-shrink: 0;
   display: inline-flex;
@@ -103,9 +111,42 @@ function buildBusStylesCss() {
   display: none !important;
 }
 
+#${DOCK_ID} .ltsb-cancel {
+  pointer-events: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(248, 250, 252, 0.92);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+#${DOCK_ID} .ltsb-cancel:hover,
+#${DOCK_ID} .ltsb-cancel:active {
+  background: rgba(244, 63, 94, 0.38);
+  border-color: rgba(251, 113, 133, 0.65);
+  color: #ffffff;
+}
+
+#${DOCK_ID} .ltsb-cancel[hidden] {
+  display: none !important;
+}
+
 #${DOCK_ID}[data-count="1"] .ltsb-block {
-  padding: 0 14px;
-  gap: 10px;
+  padding: 0 12px;
+  gap: 8px;
   font-size: 12px;
 }
 
@@ -120,7 +161,7 @@ function buildBusStylesCss() {
 }
 
 #${DOCK_ID}[data-count="2"] .ltsb-block {
-  padding: 0 10px;
+  padding: 0 9px;
   gap: 6px;
   font-size: 11.5px;
 }
@@ -142,15 +183,14 @@ function buildBusStylesCss() {
 }
 
 #${DOCK_ID}[data-count="3"] .ltsb-block {
-  padding: 0 7px;
+  padding: 0 6px;
   gap: 4px;
   font-size: 11px;
-  justify-content: center;
+  justify-content: space-between;
 }
 
 #${DOCK_ID}[data-count="3"] .ltsb-main {
   gap: 4px;
-  justify-content: center;
 }
 
 #${DOCK_ID}[data-count="3"] .ltsb-spinner {
@@ -161,6 +201,12 @@ function buildBusStylesCss() {
 
 #${DOCK_ID}[data-count="3"] .ltsb-badge {
   display: none !important;
+}
+
+#${DOCK_ID}[data-count="3"] .ltsb-cancel {
+  width: 20px;
+  height: 20px;
+  font-size: 10.5px;
 }
 
 /* Slot 1: Amber (NAI Illustrator) */
@@ -230,15 +276,33 @@ function buildBusStylesCss() {
 
 function createBusInstance() {
   const slots = new Map();
+  const watchdogs = new Map();
+  const cancelHandlers = new Map();
   let resizeBound = false;
+
+  function clearWatchdog(slotId) {
+    const t = watchdogs.get(slotId);
+    if (t) {
+      clearTimeout(t);
+      watchdogs.delete(slotId);
+    }
+  }
 
   function ensureStyle() {
     if (typeof document === 'undefined') return;
-    if (document.getElementById(STYLE_ID)) return;
+    const existing = document.getElementById(STYLE_ID);
+    if (existing) {
+      if (existing.dataset?.ltsbVersion !== String(BUS_VERSION)) {
+        existing.textContent = buildBusStylesCss();
+        if (existing.dataset) existing.dataset.ltsbVersion = String(BUS_VERSION);
+      }
+      return;
+    }
     const head = document.head || document.documentElement || document.body;
     if (!head) return;
     const style = document.createElement('style');
     style.id = STYLE_ID;
+    if (style.dataset) style.dataset.ltsbVersion = String(BUS_VERSION);
     style.textContent = buildBusStylesCss();
     head.appendChild(style);
   }
@@ -289,32 +353,6 @@ function createBusInstance() {
       .map((s) => ({ ...s }));
   }
 
-  function createBlockNode(slot) {
-    const block = document.createElement('div');
-    block.className = 'ltsb-block';
-    block.setAttribute('data-slot-id', slot.slotId);
-    block.setAttribute('data-theme', slot.theme);
-
-    const main = document.createElement('div');
-    main.className = 'ltsb-main';
-
-    const spinner = document.createElement('span');
-    spinner.className = 'ltsb-spinner';
-    spinner.setAttribute('aria-hidden', 'true');
-
-    const text = document.createElement('span');
-    text.className = 'ltsb-text';
-
-    const badge = document.createElement('span');
-    badge.className = 'ltsb-badge';
-
-    main.appendChild(spinner);
-    main.appendChild(text);
-    block.appendChild(main);
-    block.appendChild(badge);
-    return block;
-  }
-
   function findChildByClass(root, className) {
     if (!root) return null;
     if (typeof root.querySelector === 'function') {
@@ -331,6 +369,55 @@ function createBusInstance() {
       }
     }
     return null;
+  }
+
+  function createBlockNode(slot) {
+    const block = document.createElement('div');
+    block.className = 'ltsb-block';
+    block.setAttribute('data-slot-id', slot.slotId);
+    block.setAttribute('data-theme', slot.theme);
+
+    const main = document.createElement('div');
+    main.className = 'ltsb-main';
+
+    const spinner = document.createElement('span');
+    spinner.className = 'ltsb-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+
+    const text = document.createElement('span');
+    text.className = 'ltsb-text';
+
+    const actions = document.createElement('div');
+    actions.className = 'ltsb-actions';
+
+    const badge = document.createElement('span');
+    badge.className = 'ltsb-badge';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ltsb-cancel';
+    cancelBtn.setAttribute('aria-label', '停止当前任务');
+    cancelBtn.setAttribute('title', '停止当前任务');
+    cancelBtn.textContent = '✕';
+    cancelBtn.hidden = true;
+    cancelBtn.addEventListener?.('click', (e) => {
+      e?.preventDefault?.();
+      e?.stopPropagation?.();
+      const sid = block.getAttribute?.('data-slot-id') || slot.slotId;
+      const fn = cancelHandlers.get(sid);
+      clearSlotInternal(sid);
+      if (typeof fn === 'function') {
+        try { fn('user_cancel'); } catch { /* ignore */ }
+      }
+    });
+
+    main.appendChild(spinner);
+    main.appendChild(text);
+    actions.appendChild(badge);
+    actions.appendChild(cancelBtn);
+    block.appendChild(main);
+    block.appendChild(actions);
+    return block;
   }
 
   function render() {
@@ -420,6 +507,12 @@ function createBusInstance() {
         badgeEl.hidden = !badgeText;
       }
 
+      const cancelEl = findChildByClass(block, 'ltsb-cancel');
+      if (cancelEl) {
+        const hasCancel = typeof cancelHandlers.get(slot.slotId) === 'function';
+        cancelEl.hidden = !hasCancel;
+      }
+
       if (canReorderInPlace) {
         const refNode = dock.children?.[i] || null;
         if (refNode !== block) {
@@ -429,6 +522,16 @@ function createBusInstance() {
         dock.appendChild(block);
       }
     }
+  }
+
+  function clearSlotInternal(slotId) {
+    const id = String(slotId || '').trim();
+    if (!id) return false;
+    clearWatchdog(id);
+    cancelHandlers.delete(id);
+    const deleted = slots.delete(id);
+    render();
+    return deleted;
   }
 
   return {
@@ -445,6 +548,30 @@ function createBusInstance() {
       const theme = ['amber', 'lilith', 'matrix'].includes(String(payload?.theme || ''))
         ? String(payload.theme)
         : 'amber';
+      const hasCancel = typeof payload?.onCancel === 'function';
+      if (hasCancel) cancelHandlers.set(id, payload.onCancel);
+      else cancelHandlers.delete(id);
+
+      const timeoutMsRaw = payload?.timeoutMs;
+      const timeoutMs = timeoutMsRaw === 0
+        ? 0
+        : (Number.isFinite(Number(timeoutMsRaw)) && Number(timeoutMsRaw) > 0
+          ? Number(timeoutMsRaw)
+          : DEFAULT_WATCHDOG_TIMEOUT_MS);
+
+      clearWatchdog(id);
+      if (timeoutMs > 0) {
+        const tid = setTimeout(() => {
+          watchdogs.delete(id);
+          const fn = cancelHandlers.get(id);
+          clearSlotInternal(id);
+          if (typeof fn === 'function') {
+            try { fn('timeout'); } catch { /* ignore */ }
+          }
+        }, timeoutMs);
+        if (typeof tid?.unref === 'function') tid.unref();
+        watchdogs.set(id, tid);
+      }
 
       const rec = {
         slotId: id,
@@ -454,6 +581,8 @@ function createBusInstance() {
         mediumText,
         compactText,
         badge,
+        hasCancel,
+        timeoutMs,
         updatedAt: Date.now(),
       };
       slots.set(id, rec);
@@ -462,11 +591,18 @@ function createBusInstance() {
     },
 
     clearSlot(slotId) {
+      return clearSlotInternal(slotId);
+    },
+
+    cancelSlot(slotId, reason = 'manual_cancel') {
       const id = String(slotId || '').trim();
       if (!id) return false;
-      const deleted = slots.delete(id);
-      render();
-      return deleted;
+      const fn = cancelHandlers.get(id);
+      const existed = clearSlotInternal(id);
+      if (typeof fn === 'function') {
+        try { fn(reason); } catch { /* ignore */ }
+      }
+      return existed || typeof fn === 'function';
     },
 
     getSlots() {
@@ -497,6 +633,10 @@ export function clearSlot(slotId) {
   return getTopStatusBus().clearSlot(slotId);
 }
 
+export function cancelSlot(slotId, reason = 'manual_cancel') {
+  return getTopStatusBus().cancelSlot?.(slotId, reason) ?? false;
+}
+
 export function getSlots() {
   return getTopStatusBus().getSlots();
 }
@@ -507,6 +647,7 @@ export function refreshLayout() {
 
 export const setTopStatusSlot = setSlot;
 export const clearTopStatusSlot = clearSlot;
+export const cancelTopStatusSlot = cancelSlot;
 export const getTopStatusSlots = getSlots;
 export const refreshTopStatusLayout = refreshLayout;
 

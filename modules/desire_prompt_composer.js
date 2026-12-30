@@ -13,13 +13,23 @@ import {
     V9_DEFAULT_ENABLED_UIDS,
     FLIRT_643_ROUTER_SPEC,
 } from './desire_data/v10_4_registry.js';
-import { resolveEntriesSummaryByUidsSync } from './desire_worldbook_bridge.js';
+import {
+    resolveEntriesSummaryByUidsSync,
+    syncBuiltinWorldbookGlobalActivation,
+    unmountBuiltinGlobalWorldbookOnly,
+} from './desire_worldbook_bridge.js';
 import {
     isFastIndexReady,
     isContentStoreReady,
     scanWorldbookLocal,
     getLastLocalScanReport,
 } from './desire_local_scanner.js';
+import {
+    isFetishEncyclopediaReady,
+    scanFetishEncyclopediaLocal,
+} from './desire_fetish_engine.js';
+import { expandLocalPromptMacros } from './local_proxy_adapter.js';
+import { VDE_FULL_QUICK_REPLIES } from './desire_data/quick_replies_full_data.js';
 import {
     DesireEngine,
     getDesireState,
@@ -223,6 +233,39 @@ export function composeGuardLayerD0() {
         lines.push(`【本轮桃色暗骰命中（点数 ${de.lastPeachRoll.roll}/${de.lastPeachRoll.chance}）】：${de.lastPeachRoll.seed}。`);
     }
 
+    // 7. Per-chat Hypnotism V2 persistent rules (common sense rewrite, constrained mode, doll mode, one-shot doll-off amnesia)
+    const hypno = DesireEngine.getChatHypnoState?.() || {};
+    const hypnoTpl = VDE_FULL_QUICK_REPLIES?.hypnoCrest?.hypnotism?.persistentPrompts || {};
+    const hypnoTarget = String(hypno.target || '').trim() || '{{char}}';
+    if (Array.isArray(hypno.commonSenseRules) && hypno.commonSenseRules.length > 0) {
+        const rulesStr = hypno.commonSenseRules.map((r, i) => `${i + 1}. ${r}`).join('\n');
+        const wrapped = hypnoTpl.commonSenseWrapper
+            ? hypnoTpl.commonSenseWrapper.replace(/\{\{rules\}\}/g, rulesStr).replace(/\{\{target\}\}/g, hypnoTarget)
+            : `【经典催眠术 · 常识篡改常驻法则（目标：${hypnoTarget}）】：\n${rulesStr}`;
+        lines.push(wrapped);
+    }
+    if (hypno.constrainedMode && hypnoTpl.constrainedOn) {
+        lines.push(hypnoTpl.constrainedOn.replace(/\{\{target\}\}/g, hypnoTarget));
+    } else if (hypno.dollMode && hypnoTpl.dollOn) {
+        lines.push(hypnoTpl.dollOn.replace(/\{\{target\}\}/g, hypnoTarget));
+    } else if (hypno.pendingDollOffAmnesia && hypnoTpl.dollOffAmnesia) {
+        lines.push(hypnoTpl.dollOffAmnesia.replace(/\{\{target\}\}/g, hypnoTarget));
+    }
+
+    // 8. Per-chat Lewd Crest V2 active pleasure accumulation prompt
+    const crest = DesireEngine.getChatCrestState?.() || {};
+    if (crest.active) {
+        const crestTpl = VDE_FULL_QUICK_REPLIES?.hypnoCrest?.lewdCrest?.activeInjectTemplate || '';
+        const crestTarget = String(crest.target || '').trim() || '{{char}}';
+        if (crestTpl) {
+            lines.push(
+                crestTpl
+                    .replace(/\{\{target\}\}/g, crestTarget)
+                    .replace(/\{\{pleasure\}\}/g, String(Number(crest.pleasure) || 0))
+            );
+        }
+    }
+
     if (lines.length === 0) return '';
     return `<vde_guard_d0>\n${lines.join('\n')}\n</vde_guard_d0>`;
 }
@@ -369,6 +412,7 @@ const V9_DEFAULT_UID_SET = new Set((V9_DEFAULT_ENABLED_UIDS || []).map(Number));
 
 const AUTHORITY_CONTROL_UID_POOL = Object.freeze([
     9397,
+    9400, 9401, 9402,
     9404, 9405,
     9406, 9407, 9408, 9409, 9410, 9411, 9412, 9413, 9414, 9415,
     4961, 4962, 4963,
@@ -447,6 +491,15 @@ export function composeActiveAuthorityPromptWithMeta() {
     const hasPinnedOutfit = Boolean(de.pinnedOuterOutfit?.title) || (Array.isArray(de.pinnedAccessories) && de.pinnedAccessories.length > 0);
     const hasPersistentItems = Array.isArray(de.persistentItems) && de.persistentItems.length > 0;
     const hasPostCumLock = Boolean(de.postCumLock);
+    const hypnoSt = DesireEngine.getChatHypnoState?.() || {};
+    const hasHypnoActive = Boolean(
+        (Array.isArray(hypnoSt.commonSenseRules) && hypnoSt.commonSenseRules.length > 0) ||
+        hypnoSt.constrainedMode ||
+        hypnoSt.dollMode ||
+        hypnoSt.pendingDollOffAmnesia
+    );
+    const crestSt = DesireEngine.getChatCrestState?.() || {};
+    const hasCrestActive = Boolean(crestSt.active);
 
     const hasExplicitOverride =
         aiProactiveOn ||
@@ -464,7 +517,9 @@ export function composeActiveAuthorityPromptWithMeta() {
         hasMicro ||
         hasPinnedOutfit ||
         hasPersistentItems ||
-        hasPostCumLock;
+        hasPostCumLock ||
+        hasHypnoActive ||
+        hasCrestActive;
 
     if (!hasExplicitOverride) return { text: '', coveredUids: [] };
 
@@ -507,8 +562,8 @@ export function composeActiveAuthorityPromptWithMeta() {
 
     const uniqueTargetUids = [...new Set(targetUids.map(Number).filter(Number.isFinite))];
     if (uniqueTargetUids.length > 0) {
-        const perEntryChars = 1500;
-        const dynamicMaxChars = Math.min(9000, Math.max(2600, uniqueTargetUids.length * 1450));
+        const perEntryChars = 9000;
+        const dynamicMaxChars = Math.min(30000, Math.max(9000, uniqueTargetUids.length * 9000));
         const resolvedRules = resolveEntriesSummaryByUidsSync(uniqueTargetUids, {
             maxChars: dynamicMaxChars,
             perEntryChars,
@@ -533,13 +588,20 @@ export function composeActiveAuthorityPromptWithMeta() {
                 .filter(u => Number.isFinite(u) && Boolean(uidStates[String(u)])),
         ];
         const ewExtra = ewActiveUids.length > 0
-            ? `\n${resolveEntriesSummaryByUidsSync(ewActiveUids, { maxChars: 900, perEntryChars: 360, forPrompt: true })}`
+            ? `\n${resolveEntriesSummaryByUidsSync(ewActiveUids, { maxChars: 1800, perEntryChars: 600, forPrompt: true })}`
             : '';
         sections.push(`【恶女博弈系统权威基调】：维持高位女性压榨支配与心理拉扯的博弈张力，围绕玩家处境推进四色抉择与压迫感交互，严禁自动软化或消解敌对上位者的压制气场。${ewExtra}`);
     }
 
+    const stCtx = getSTContext();
+    const expandedBody = expandLocalPromptMacros(sections.join('\n\n'), {
+        userName: String(stCtx?.name1 || '').trim(),
+        charName: String(stCtx?.characters?.[stCtx?.characterId]?.name || stCtx?.name2 || '').trim(),
+        uidStates,
+    });
+
     return {
-        text: `<vde_active_authority>\n${sections.join('\n\n')}\n</vde_active_authority>`,
+        text: `<vde_active_authority>\n${expandedBody}\n</vde_active_authority>`,
         coveredUids: uniqueTargetUids,
     };
 }
@@ -717,15 +779,44 @@ function findChatRegionBounds(chat) {
  * while preserving 100% of real novel prose and dialogue so natural 2-turn relay stays intact.
  */
 export function sanitizeHistoricalFloorForLocalScan(rawText) {
-    return String(rawText || '')
-        .replace(/<!--\s*\[IDE_AST_TRACE\][\s\S]*?-->/gi, ' ')
+    let text = String(rawText || '')
+        // Closed and unclosed IDE AST trace comments
+        .replace(/<!--\s*\[IDE_AST_TRACE\][\s\S]*?(?:-->|$)/gi, ' ')
         .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+        // Closed reasoning tags
         .replace(/<(?:thinking|think|thought)\b[^>]*>[\s\S]*?<\/(?:thinking|think|thought)>/gi, ' ')
-        .replace(/^[\s\S]*<\/(?:thought|thinking|think)\s*>/i, ' ')
+        // Closed details folds & trailing truncated unclosed data-vde-memo details
         .replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, ' ')
-        .replace(/^[ \t]*\[FastIO Node:[^\r\n]*\][ \t]*\r?\n?/gim, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+        .replace(/<details\b[^>]*data-vde-memo[\s\S]*$/gi, ' ')
+        .replace(/^[ \t]*\[FastIO Node:[^\r\n]*\][ \t]*\r?\n?/gim, '');
+
+    // Guarded unclosed leading </thought|thinking|think> strip:
+    // ONLY strip leading unclosed thought header when the prefix looks like reasoning or a short header,
+    // NEVER swallow real narrative prose before an unexpected/late stray </thought> tag.
+    const unclosedCloseMatch = text.match(/<\/(?:thought|thinking|think)\s*>/i);
+    if (unclosedCloseMatch && typeof unclosedCloseMatch.index === 'number') {
+        const prefix = text.slice(0, unclosedCloseMatch.index);
+        const suffix = text.slice(unclosedCloseMatch.index + unclosedCloseMatch[0].length).trim();
+        const trimmedPrefix = prefix.trim();
+        const hasContentTag = /<content\b/i.test(prefix);
+        const hasMultiParaProse = /\n\s*\n/.test(prefix) && /[“"「『][^”"」』\n]{8,}[”"」』]/.test(prefix);
+        const looksLikeReasoning =
+            /(?:^|\n)\s*(?:思考|前置|推理|内部推理|分析|步骤|计划|检查|本轮|校验|草稿|策略|Thought|Thinking|Analysis|Plan|Step\s*\d|Draft|Reasoning|Checklist|IDE_AST|[-*]\s+|(?:\d+\.)\s+|#{1,3}\s*(?:Think|Plan|Step|Analysis|思考|规划|审查))/i.test(trimmedPrefix)
+            || (trimmedPrefix.length >= 120 && (trimmedPrefix.replace(/[^a-zA-Z]/g, '').length / trimmedPrefix.length) >= 0.45);
+        const chineseSentenceCount = (trimmedPrefix.match(/[。\uFF01？]/g) || []).length;
+        const looksLikeLongNarrativeProse =
+            !looksLikeReasoning && (
+                (trimmedPrefix.length >= 260 && chineseSentenceCount >= 4)
+                || (trimmedPrefix.length >= 400 && suffix.length < Math.min(80, trimmedPrefix.length * 0.25))
+            );
+        if (!hasContentTag && !hasMultiParaProse && !looksLikeLongNarrativeProse && suffix.length > 0 && prefix.length < 4000) {
+            text = text.slice(unclosedCloseMatch.index + unclosedCloseMatch[0].length);
+        }
+        // Always strip any remaining stray closing reasoning tags without swallowing prose
+        text = text.replace(/<\/(?:thought|thinking|think)\s*>/gi, ' ');
+    }
+
+    return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function cleanUserMessageForLocalScan(rawText) {
@@ -833,19 +924,64 @@ export function buildLocalScanCorpus(eventChat, chatAnchorIdx, scanDepth = 2) {
  */
 export function applyPostHistoryAuthorityOnPromptReady(eventData) {
     if (!eventData || !Array.isArray(eventData.chat)) {
-        return { injected: false, localInjected: false, insertIdx: -1, telemetry: DesireEngine.lastPromptTelemetry };
+        return { injected: false, localInjected: false, fetishInjected: false, insertIdx: -1, telemetry: DesireEngine.lastPromptTelemetry };
     }
 
     const chat = eventData.chat;
-    // 1. Idempotency: remove any existing <vde_active_authority> & <vde_local_worldbook> blocks
+    // 1. Idempotency: remove any existing <vde_active_authority>, <vde_local_worldbook>, and <vde_fetish_encyclopedia> blocks
     for (let i = chat.length - 1; i >= 0; i--) {
         const content = String(chat[i]?.content || '');
         if (
             (content.includes('<vde_active_authority>') && content.includes('</vde_active_authority>')) ||
-            (content.includes('<vde_local_worldbook>') && content.includes('</vde_local_worldbook>'))
+            (content.includes('<vde_local_worldbook>') && content.includes('</vde_local_worldbook>')) ||
+            (content.includes('<vde_fetish_encyclopedia>') && content.includes('</vde_fetish_encyclopedia>'))
         ) {
             chat.splice(i, 1);
         }
+    }
+
+    const de = getDesireState();
+    // 1b. Hard power-off short-circuit: when engineMasterEnabled === false, strip any inline VDE blocks & inject ZERO tokens
+    if (de.engineMasterEnabled === false) {
+        for (let i = chat.length - 1; i >= 0; i--) {
+            const c = String(chat[i]?.content || '');
+            if (
+                (c.includes('<vde_guard_d0>') && c.includes('</vde_guard_d0>')) ||
+                (c.includes('<vde_style_d2>') && c.includes('</vde_style_d2>'))
+            ) {
+                chat.splice(i, 1);
+            }
+        }
+        DesireEngine.lastPromptTelemetry = {
+            timestamp: Date.now(),
+            dryRun: Boolean(eventData.dryRun),
+            engineMode: 'disabled',
+            masterEnabled: false,
+            drawMode: de.localDrawMode || '4c_inspire_3',
+            activatedUids: [],
+            activatedCount: 0,
+            localInjected: false,
+            localInsertIdx: -1,
+            fetishInjected: false,
+            fetishCount: 0,
+            localElapsedMs: 0,
+            authorityInjected: false,
+            authorityInsertIndex: -1,
+            stitchAnchorType: 'disabled',
+            anchorSummary: '欲望引擎总开关已停用',
+            chatAnchorIdx: -1,
+            finalMessageCount: chat.length,
+            tailRoles: chat.slice(-5).map(m => m?.role || ''),
+        };
+        return {
+            injected: false,
+            localInjected: false,
+            fetishInjected: false,
+            insertIdx: -1,
+            localInsertIdx: -1,
+            localReport: null,
+            telemetry: DesireEngine.lastPromptTelemetry,
+        };
     }
 
     // 2. Locate real chat region bounds `(chatRegionStart, chatRegionEnd)` & `chatAnchorIdx`
@@ -903,56 +1039,64 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
         }
     }
 
-    const de = getDesireState();
     const { text: authorityText, coveredUids } = composeActiveAuthorityPromptWithMeta();
 
-    // 3. v1.4.3 Ultra-Fast Local Self-Scan Worldbook Engine (0 API, 2~10ms, injected inside chatHistory @D2)
+    // Helper: compute chatHistory @D2 insertion index clamped strictly inside (chatRegionStart, chatRegionEnd]
+    const computeChatD2Position = () => {
+        const minD2Pos = chatRegionStart >= 0 ? chatRegionStart + 1 : 0;
+        let d2Pos = chatAnchorIdx >= 0 ? chatAnchorIdx : Math.max(minD2Pos, chatRegionEnd);
+        while (d2Pos > minD2Pos) {
+            const curC = String(chat[d2Pos]?.content || '');
+            const prevC = String(chat[d2Pos - 1]?.content || '');
+            if (
+                curC.includes('<vde_guard_d0>') || curC.includes('<vde_style_d2>') ||
+                prevC.includes('<vde_guard_d0>') || prevC.includes('<vde_style_d2>')
+            ) {
+                d2Pos--;
+            } else {
+                break;
+            }
+        }
+        if (d2Pos > minD2Pos) {
+            const prevRole = chat[d2Pos - 1]?.role;
+            if (prevRole === 'user' || prevRole === 'assistant') {
+                d2Pos--;
+            }
+        }
+        if (d2Pos < minD2Pos) d2Pos = minD2Pos;
+        return d2Pos;
+    };
+
+    const wantLocalWorldbook = de.worldbookEngineMode !== 'native_worldbook' && isFastIndexReady() && isContentStoreReady();
+    const wantFetishScan = isFetishEncyclopediaReady() && de.fetishState?.enabled !== false;
+    const scanInputs = (wantLocalWorldbook || wantFetishScan)
+        ? extractLocalScanInputs(chat, chatAnchorIdx, de.localScanDepth)
+        : { scanCorpus: '', latestUserText: '' };
+
+    const resolvedUserName = String(ctx?.name1 || '').trim();
+    const resolvedCharName = String(ctx?.characters?.[ctx?.characterId]?.name || ctx?.name2 || '').trim();
+
+    // 3. v1.4.5 Ultra-Fast Local Self-Scan Worldbook Engine (0 API, 2~10ms, injected inside chatHistory @D2)
     let localInjected = false;
     let localInsertIdx = -1;
     let localReport = null;
-    if (
-        de.engineMasterEnabled !== false &&
-        de.worldbookEngineMode !== 'native_worldbook' &&
-        isFastIndexReady() &&
-        isContentStoreReady()
-    ) {
-        const { scanCorpus, latestUserText } = extractLocalScanInputs(chat, chatAnchorIdx, de.localScanDepth);
+    if (wantLocalWorldbook) {
         const scanRes = scanWorldbookLocal({
-            scanCorpus,
-            latestUserText,
+            scanCorpus: scanInputs.scanCorpus,
+            latestUserText: scanInputs.latestUserText,
             uidStates: de.uidStates || {},
             drawMode: de.localDrawMode || '4c_inspire_3',
             maxTurnEntries: de.localMaxTurnEntries || 14,
             excludeUids: coveredUids,
             localOverrides: de.localEntryOverrides || {},
+            userName: resolvedUserName,
+            charName: resolvedCharName,
         });
         if (scanRes.ok) {
             localReport = scanRes.report;
             const mergedLocalText = [scanRes.constantBlock, scanRes.knowledgeBlock].filter(Boolean).join('\n\n').trim();
             if (mergedLocalText) {
-                // Place inside chatHistory at @D2 (stepping back past adjacent inline VDE blocks + at most 1 real chat turn),
-                // strictly clamping d2Pos > chatRegionStart so it NEVER falls outside <conversation_transcript> / <历史记录>
-                const minD2Pos = chatRegionStart >= 0 ? chatRegionStart + 1 : 0;
-                let d2Pos = chatAnchorIdx >= 0 ? chatAnchorIdx : Math.max(minD2Pos, chatRegionEnd);
-                while (d2Pos > minD2Pos) {
-                    const curC = String(chat[d2Pos]?.content || '');
-                    const prevC = String(chat[d2Pos - 1]?.content || '');
-                    if (
-                        curC.includes('<vde_guard_d0>') || curC.includes('<vde_style_d2>') ||
-                        prevC.includes('<vde_guard_d0>') || prevC.includes('<vde_style_d2>')
-                    ) {
-                        d2Pos--;
-                    } else {
-                        break;
-                    }
-                }
-                if (d2Pos > minD2Pos) {
-                    const prevRole = chat[d2Pos - 1]?.role;
-                    if (prevRole === 'user' || prevRole === 'assistant') {
-                        d2Pos--;
-                    }
-                }
-                if (d2Pos < minD2Pos) d2Pos = minD2Pos;
+                const d2Pos = computeChatD2Position();
                 chat.splice(d2Pos, 0, {
                     role: 'system',
                     content: `<vde_local_worldbook>\n${mergedLocalText}\n</vde_local_worldbook>`,
@@ -962,6 +1106,37 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
                 if (chatAnchorIdx >= d2Pos) chatAnchorIdx++;
             }
         }
+    }
+
+    // 3b. v1.4.5 3,074-entry 1:1 Deterministic Non-Random Fetish Encyclopedia Scan (injected at @D2 alongside worldbook)
+    let fetishInjected = false;
+    let fetishHits = [];
+    if (wantFetishScan) {
+        const fetishRes = scanFetishEncyclopediaLocal({
+            scanCorpus: scanInputs.scanCorpus,
+            latestUserText: scanInputs.latestUserText,
+            de,
+            pinnedFetishes: DesireEngine.getPinnedFetishes?.() || [],
+            maxTurnEntries: 12,
+            userName: resolvedUserName,
+            charName: resolvedCharName,
+        });
+        if (fetishRes.ok && fetishRes.hits.length > 0 && fetishRes.text) {
+            fetishHits = fetishRes.hits;
+            const fetishPos = localInjected ? localInsertIdx + 1 : computeChatD2Position();
+            chat.splice(fetishPos, 0, {
+                role: 'system',
+                content: fetishRes.text,
+            });
+            fetishInjected = true;
+            if (chatAnchorIdx >= fetishPos) chatAnchorIdx++;
+        }
+    }
+    if (localReport) {
+        localReport.fetishHits = fetishHits;
+    } else if (fetishHits.length > 0) {
+        const lastRep = getLastLocalScanReport();
+        if (lastRep) lastRep.fetishHits = fetishHits;
     }
 
     // 4. Precision stitch-point authority insertion (strictly above `📌 ----以上缝合位置。结尾不动` on Kunlun preset)
@@ -996,6 +1171,7 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
 
     const anchorDescParts = [];
     if (localInjected) anchorDescParts.push(`极速词库 @chat[${localInsertIdx}]`);
+    if (fetishInjected) anchorDescParts.push(`性癖百科 ${fetishHits.length}条`);
     if (authorityInjected) {
         const lbl = anchorType === 'kunlun_stitch_anchor'
             ? '昆仑缝合位（📌以上缝合位置前）'
@@ -1023,11 +1199,14 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
         timestamp: Date.now(),
         dryRun: Boolean(eventData.dryRun),
         engineMode: de.worldbookEngineMode || 'local_fast',
+        masterEnabled: true,
         drawMode: de.localDrawMode || '4c_inspire_3',
         activatedUids: localInjected ? localUids : activatedList.map(x => x.uid),
         activatedCount: localInjected ? localUids.length : activatedList.length,
         localInjected,
         localInsertIdx,
+        fetishInjected,
+        fetishCount: fetishHits.length,
         localElapsedMs: localReport?.elapsedMs ?? 0,
         authorityInjected,
         authorityInsertIndex: authorityInjected ? insertIdx : -1,
@@ -1041,6 +1220,8 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
     return {
         injected: authorityInjected,
         localInjected,
+        fetishInjected,
+        fetishHits,
         insertIdx: authorityInjected ? insertIdx : -1,
         localInsertIdx,
         localReport,
@@ -1051,6 +1232,12 @@ export function applyPostHistoryAuthorityOnPromptReady(eventData) {
 export function syncDesirePrompts() {
     const ctx = getSTContext();
     const de = getDesireState();
+    if (de.engineMasterEnabled === false) {
+        clearDesirePrompts();
+        syncBuiltinWorldbookGlobalActivation(false).catch?.(() => {});
+        unmountBuiltinGlobalWorldbookOnly().catch?.(() => {});
+        return { d0: '', d2: '', anchorMode: de.promptAnchorMode || 'chat_tail' };
+    }
     const d0Text = composeGuardLayerD0();
     const d2Text = composeStyleLayerD2();
 

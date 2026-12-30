@@ -262,6 +262,9 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         'modules/events.js',
         'modules/desire_worldbook_bridge.js',
         'modules/desire_local_scanner.js',
+        'modules/desire_fetish_engine.js',
+        'modules/local_proxy_adapter.js',
+        'modules/top_status_bus.js',
         'modules/desire_engine.js',
         'modules/desire_prompt_composer.js',
         'modules/desire_workspace_ui.js',
@@ -290,7 +293,7 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.4.4');
+    assert.equal(manifest.version, '1.4.5');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
@@ -593,7 +596,7 @@ await runGate(7, '全量无损纯数据精确条数校验 (163文风/32套件/6�
     const totalToyVariants = qr.toyGroups.reduce((sum, g) => sum + (g.variants?.length || 0), 0);
     assert.ok(totalToyVariants >= 100, `Expected >=100 toy variants, got ${totalToyVariants}`);
     assert.equal(qr.extremeGroups.length, 11, 'extremeGroups must contain 11 extreme classes');
-    assert.equal(qr.v7TuningVolumes.length, 64, 'v7TuningVolumes must contain 64 chapters');
+    assert.equal(qr.v7TuningVolumes.length, 142, 'v7TuningVolumes must contain 142 chapters');
 });
 
 // Gate 08: 4-Mode API Routing & FastChannel <vde_state_patch> Piggyback (Zero Pollution + 0 Extra Requests)

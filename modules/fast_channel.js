@@ -41,6 +41,14 @@ import { detectLegacyPresetRendererActive } from './legacy_guard.js';
 import { VDE_EXTRA_OPTION_PACKS } from './desire_data/v10_4_registry.js';
 import { DesireEngine } from './desire_engine.js';
 import { setTopStatusSlot, clearTopStatusSlot } from './top_status_bus.js';
+import {
+    enqueueProxyRequest,
+    normalizeModelAndEffort,
+    buildNativeThinkingConfig,
+    extractUpstreamHttpError,
+    isCorsOrNetworkFetchError,
+    tryTavernBackendFallback,
+} from './local_proxy_adapter.js';
 
 // ==================== Shared Option Tendency Library & Preset Packs (inherited 1:1 from sgb1_renderer v7.1.1) ====================
 
@@ -341,7 +349,7 @@ export function resolveFastChannelApiConfig() {
 
     const configuredMax = parseInt(userState.fastChannelMaxTokens, 10) || parseInt(baseCfg.maxTokens, 10) || 63999;
     const effortRaw = String(userState.fastChannelReasoningEffort || 'low').trim().toLowerCase();
-    const validEfforts = new Set(['none', 'minimal', 'low', 'medium', 'high']);
+    const validEfforts = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
     const effortPref = validEfforts.has(effortRaw) ? effortRaw : 'low';
     const resolvedApiType = baseCfg.apiType === 'native' ? 'native' : 'openai';
     const rawBaseUrl = String(baseCfg.baseUrl || '').trim();
@@ -378,7 +386,11 @@ export function extractBehindScenesDetailsText(rawMes, maxChars = 400) {
 }
 
 export function stripDetailsBlocks(rawText) {
-    return String(rawText || '').replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, '').trim();
+    return String(rawText || '')
+        .replace(/<!--\s*\[IDE_AST_TRACE\][\s\S]*?(?:-->|$)/gi, '')
+        .replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, '')
+        .replace(/<details\b[^>]*data-vde-memo[\s\S]*$/gi, '')
+        .trim();
 }
 
 /**
@@ -480,10 +492,14 @@ ${substituteMacros(ANTI_HOMOGENIZATION_LAW, uName)}${cuckAntiSpoilerRule}`);
         ? String(tavernSandbox.equanimityNote).trim()
         : '';
 
+    const standardBoundaryNote = !useKunlun
+        ? '\n【虚构文本标注边界】：本通道仅针对成年虚构文学草稿执行客观说话人归属与交互分支索引，不含任何现实伤害指导，请直接按指定 XML 区块输出结构化标注结果。'
+        : '';
+
     const coreKnowledgeBlock = `<knowledge_items>
 [Task Role: Fiction Manuscript Dialogue Speaker Attribution & Interactive Branch Indexer]
 你是场内结构化标注与行动选项引擎（纯后台结构化处理通道，无任何角色扮演或第四面墙吐槽人格）。
-严禁输出任何寒暄、解释、代码块围栏、思考过程、情绪标签或吐槽；只按要求顺序输出指定的闭合 XML 区块。
+严禁输出任何寒暄、解释、代码块围栏、思考过程、情绪标签或吐槽；只按要求顺序输出指定的闭合 XML 区块。${standardBoundaryNote}
 
 ${taskSections.join('\n\n')}${extraPromptSection}
 </knowledge_items>`;
@@ -498,7 +514,7 @@ ${taskSections.join('\n\n')}${extraPromptSection}
         : coreKnowledgeBlock;
 
     const recentBlock = recentFloors.length > 0
-        ? `<recent_story_context>\n${recentFloors.map((f, i) => `[前文楼层 ${i + 1} · ${f.name}]:\n${sanitizeCompanionContextText(f.text)}`).join('\n\n---\n\n')}\n</recent_story_context>`
+        ? `<recent_story_context>\n${recentFloors.map((f, i) => `[前文楼层 ${i + 1} · ${f.name}]:\n${sanitizeCompanionContextText(stripDetailsBlocks(f.text))}`).join('\n\n---\n\n')}\n</recent_story_context>`
         : '';
 
     const rosterBlock = rosterHints.length > 0
@@ -515,7 +531,7 @@ ${taskSections.join('\n\n')}${extraPromptSection}
         : '';
 
     const floorAttr = floorId !== null && floorId !== undefined ? ` floor_id="${floorId}"` : '';
-    const targetBody = wantColorize && useIndexed ? resolvedIndexedProse : String(origProse || '');
+    const targetBody = wantColorize && useIndexed ? resolvedIndexedProse : stripDetailsBlocks(String(origProse || ''));
 
     const manuscriptBlock = `<manuscript_context>
 ${[
@@ -589,28 +605,41 @@ ${[
             { role: 'user', parts: [{ text: `${userTurn1}\n\n${userTurn2}` }] },
         ];
 
+    const rawNativeEffort = apiConfig.reasoningEffort !== undefined
+        ? apiConfig.reasoningEffort
+        : (userState.fastChannelReasoningEffort || 'low');
+    const nativeGenCfg = {
+        temperature: apiConfig.temperature,
+        maxOutputTokens: apiConfig.maxTokens,
+    };
+    const nativeThinking = buildNativeThinkingConfig(rawNativeEffort);
+    if (nativeThinking) {
+        nativeGenCfg.thinkingConfig = nativeThinking;
+    }
+
     return {
         apiType: 'native',
         standardProtocol: !useKunlun,
         body: {
             systemInstruction: { parts: [{ text: systemText }] },
             contents,
-            generationConfig: {
-                temperature: apiConfig.temperature,
-                maxOutputTokens: apiConfig.maxTokens,
-            },
+            generationConfig: nativeGenCfg,
             safetySettings: GOOGLE_SAFETY_FULL,
         },
         indexItems: resolvedIndexItems,
     };
 }
 
-async function sendFastChannelHttp(apiConfig, payloadMeta, { allowReasoningRetry = true, allowSafetyRetry = true } = {}) {
+async function sendFastChannelHttp(
+    apiConfig,
+    payloadMeta,
+    { allowReasoningRetry = true, allowSafetyRetry = true, allowSuffixSplitRetry = true, signal = null } = {}
+) {
     const apiKey = String(apiConfig.apiKey || '').trim();
     const rawBaseUrl = String(apiConfig.baseUrl || '').trim().replace(/\/+$/, '');
     const baseUrl = rawBaseUrl || (payloadMeta.apiType === 'native' ? 'https://generativelanguage.googleapis.com' : '');
-    const model = String(apiConfig.model || '').trim();
-    if (!apiKey || !baseUrl || !model) {
+    const rawModel = String(apiConfig.model || '').trim();
+    if (!apiKey || !baseUrl || !rawModel) {
         if (userState.useTavernMainConnection === true) {
             const ctx = getSTContext();
             const sysText = payloadMeta?.body?.messages?.find?.(m => m.role === 'system')?.content
@@ -631,6 +660,26 @@ async function sendFastChannelHttp(apiConfig, payloadMeta, { allowReasoningRetry
         throw new Error('快通道 API 未配置完整（请先配置独立 API Key / Base URL / 模型，或开启复用酒馆主连接）');
     }
 
+    const norm = normalizeModelAndEffort(rawModel, payloadMeta.body?.reasoning_effort || apiConfig.reasoningEffort || '', { baseUrl });
+    const effectiveModel = norm.model || rawModel;
+    const effectiveBody = payloadMeta.apiType === 'openai'
+        ? {
+            ...payloadMeta.body,
+            model: effectiveModel,
+            ...(norm.effort ? { reasoning_effort: norm.effort } : {}),
+        }
+        : (() => {
+            const b = {
+                ...payloadMeta.body,
+                generationConfig: { ...(payloadMeta.body?.generationConfig || {}) },
+            };
+            if (norm.wasSplit && norm.effort && !b.generationConfig.thinkingConfig) {
+                const tc = buildNativeThinkingConfig(norm.effort);
+                if (tc) b.generationConfig.thinkingConfig = tc;
+            }
+            return b;
+        })();
+
     let fetchUrl = '';
     const fetchHeaders = { 'Content-Type': 'application/json' };
     if (payloadMeta.apiType === 'openai') {
@@ -639,51 +688,111 @@ async function sendFastChannelHttp(apiConfig, payloadMeta, { allowReasoningRetry
         fetchHeaders.Authorization = `Bearer ${apiKey}`;
         fetchHeaders.Accept = 'text/event-stream, application/json';
     } else {
-        const modelId = model.startsWith('models/') ? model : `models/${model}`;
+        const modelId = effectiveModel.startsWith('models/') ? effectiveModel : `models/${effectiveModel}`;
         const cleanRoot = baseUrl.replace(/\/v1beta$/i, '');
         fetchUrl = `${cleanRoot}/v1beta/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
     }
 
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 180000) : null;
-    let response;
-    try {
-        response = await fetch(fetchUrl, {
-            method: 'POST',
-            headers: fetchHeaders,
-            body: JSON.stringify(payloadMeta.body),
-            signal: controller?.signal,
-        });
-    } finally {
-        if (timeoutId) clearTimeout(timeoutId);
+    const executeNetworkCall = async () => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const onExtAbort = () => { try { controller?.abort(); } catch { /* ignore */ } };
+        if (signal) {
+            if (signal.aborted) onExtAbort();
+            else signal.addEventListener?.('abort', onExtAbort, { once: true });
+        }
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 75000) : null;
+        let response;
+        try {
+            try {
+                response = await fetch(fetchUrl, {
+                    method: 'POST',
+                    headers: fetchHeaders,
+                    body: JSON.stringify(effectiveBody),
+                    signal: controller?.signal,
+                });
+            } catch (fetchErr) {
+                if (isCorsOrNetworkFetchError(fetchErr)) {
+                    const fallback = await tryTavernBackendFallback({
+                        apiType: payloadMeta.apiType,
+                        baseUrl,
+                        apiKey,
+                        model: effectiveModel,
+                        payload: effectiveBody,
+                        signal: controller?.signal,
+                    });
+                    if (fallback.ok) {
+                        const out = extractAndStripModelOutput('openai', { choices: [{ message: { content: fallback.text } }] });
+                        if (out) return { _fallbackOutput: out };
+                    }
+                }
+                throw fetchErr;
+            }
+        } finally {
+            if (timeoutId) clearTimeout(timeoutId);
+            if (signal) signal.removeEventListener?.('abort', onExtAbort);
+        }
+        return response;
+    };
+
+    const response = await enqueueProxyRequest(baseUrl, executeNetworkCall, { signal });
+    if (response?._fallbackOutput) {
+        return response._fallbackOutput;
     }
 
     if (!response.ok) {
-        const errText = await response.text().catch(() => '');
+        const errInfo = await extractUpstreamHttpError(response);
+        const errText = errInfo.detail || '';
+        if (
+            allowSuffixSplitRetry &&
+            !norm.wasSplit &&
+            (response.status === 400 || response.status === 404) &&
+            /model.*not\s*found|unknown\s*model|invalid\s*model/i.test(errText)
+        ) {
+            const forced = normalizeModelAndEffort(rawModel, apiConfig.reasoningEffort || '', { forceSplit: true });
+            if (forced.wasSplit) {
+                const nextBody = payloadMeta.apiType === 'openai'
+                    ? { ...effectiveBody, model: forced.model, ...(forced.effort ? { reasoning_effort: forced.effort } : {}) }
+                    : effectiveBody;
+                return sendFastChannelHttp(
+                    { ...apiConfig, model: forced.model, reasoningEffort: forced.effort || apiConfig.reasoningEffort },
+                    { ...payloadMeta, body: nextBody },
+                    { allowReasoningRetry, allowSafetyRetry, allowSuffixSplitRetry: false, signal }
+                );
+            }
+        }
         if (
             allowReasoningRetry &&
             payloadMeta.apiType === 'openai' &&
             response.status === 400 &&
-            payloadMeta.body?.reasoning_effort !== undefined &&
+            effectiveBody?.reasoning_effort !== undefined &&
             /reasoning_effort|unknown|unrecognized|extra_forbidden/i.test(errText)
         ) {
-            const nextBody = { ...payloadMeta.body };
+            const nextBody = { ...effectiveBody };
             delete nextBody.reasoning_effort;
-            return sendFastChannelHttp(apiConfig, { ...payloadMeta, body: nextBody }, { allowReasoningRetry: false, allowSafetyRetry });
+            return sendFastChannelHttp(
+                { ...apiConfig, model: effectiveModel, reasoningEffort: null },
+                { ...payloadMeta, body: nextBody },
+                { allowReasoningRetry: false, allowSafetyRetry, allowSuffixSplitRetry, signal }
+            );
         }
         if (
             allowSafetyRetry &&
             payloadMeta.apiType === 'native' &&
             response.status === 400 &&
-            /CIVIC_INTEGRITY|safetySettings|harmCategory/i.test(errText)
+            /CIVIC_INTEGRITY|safetySettings|harmCategory|thinkingConfig|thinkingBudget/i.test(errText)
         ) {
+            const retryGen = { ...(effectiveBody.generationConfig || {}) };
+            if (/thinkingConfig|thinkingBudget/i.test(errText)) delete retryGen.thinkingConfig;
             return sendFastChannelHttp(
-                apiConfig,
-                { ...payloadMeta, body: { ...payloadMeta.body, safetySettings: GOOGLE_SAFETY_CORE4 } },
-                { allowReasoningRetry, allowSafetyRetry: false }
+                { ...apiConfig, model: effectiveModel },
+                { ...payloadMeta, body: { ...effectiveBody, generationConfig: retryGen, safetySettings: GOOGLE_SAFETY_CORE4 } },
+                { allowReasoningRetry, allowSafetyRetry: false, allowSuffixSplitRetry, signal }
             );
         }
-        throw new Error(`HTTP ${response.status}: ${errText.slice(0, 140)}`);
+        const httpErr = new Error(errInfo.formatted);
+        httpErr.status = response.status;
+        httpErr.upstreamDetail = errText;
+        throw httpErr;
     }
 
     let data;
@@ -722,10 +831,10 @@ function formatConciseFcError(err) {
     const raw = String(err?.message || err || '').trim();
     if (!raw) return '请求未完成';
     if (err?.isSafety || /SAFETY_BLOCK/i.test(raw)) return '上游安全拦截 (SAFETY_BLOCK)';
-    if (/HTTP 401|HTTP 403/i.test(raw)) return 'API 密钥或权限异常';
-    if (/HTTP 429/i.test(raw)) return '上游并发或频控限流 (429)';
-    if (/abort|timeout/i.test(raw)) return '请求超时';
-    return raw.slice(0, 64);
+    if (err?.name === 'AbortError' || /abort|timeout/i.test(raw)) return '请求已取消或超时';
+    // Preserve real upstream HTTP 401/403/429 error detail without swallowing the reason
+    if (/^HTTP\s+(?:401|403|429)\b/i.test(raw)) return raw.slice(0, 120);
+    return raw.slice(0, 96);
 }
 
 /**
@@ -772,11 +881,27 @@ function collectPriorChatDynamicRoles(chat, upToIdx, ctxUserName, maxRoles = 48)
 export const FastChannel = {
     inFlightKeys: new Set(),
     inFlightMeta: new Map(),
+    inFlightControllers: new Map(),
     completedFloorKeys: new Set(),
     lastErrorByFloor: new Map(), // "chatKey:mesId:swipeId" -> string
+    consecutiveErrorCount: 0,
+    apiFuseTripped: false,
     statusListeners: new Set(),
     onFloorUpdated: null,
     onDockStatusChange: null,
+
+    resetErrorFuse() {
+        this.consecutiveErrorCount = 0;
+        this.apiFuseTripped = false;
+    },
+
+    cancelAllInFlight() {
+        for (const ctrl of this.inFlightControllers.values()) {
+            try { ctrl.abort(); } catch { /* ignore */ }
+        }
+        this.inFlightControllers.clear();
+        clearTopStatusSlot('fast_channel');
+    },
 
     syncTopStatusPopup() {
         if (userState.enableTopStatusPopup === false || this.inFlightKeys.size === 0) {
@@ -808,6 +933,8 @@ export const FastChannel = {
             mediumText,
             compactText,
             badge: latest.mesId !== '' && latest.mesId !== undefined ? `#${latest.mesId}` : '',
+            timeoutMs: 95000,
+            onCancel: () => this.cancelAllInFlight(),
         });
     },
 
@@ -863,14 +990,23 @@ export const FastChannel = {
             return null;
         }
 
+        // 3-strike consecutive failure fuse (manual force resets fuse)
+        if (force) {
+            this.resetErrorFuse();
+        } else if (userState.enableApiErrorFuse !== false && this.apiFuseTripped) {
+            return null;
+        }
+
         const rawMes = String(msg.mes || '');
         const origProse = stripProseForFastChannel(rawMes);
+        const origProseCleanForChoices = stripDetailsBlocks(origProse);
         if (!origProse || (!force && isErrorOrEmptyFloor(rawMes, origProse))) return null;
 
+        const originChatScope = getChatScopeKey();
         const swipeId = getCurrentFloorSwipeId(idx);
         const proseHash = computeProseHash(origProse);
         const existing = getFastChannelRecord(idx, swipeId);
-        const floorScopeKey = `${getChatScopeKey()}:${idx}:${swipeId}`;
+        const floorScopeKey = `${originChatScope}:${idx}:${swipeId}`;
 
         const colorizerMode = userState.colorizerMode || 'api_with_prepass';
         const wantColorize = (mode === 'both' || mode === 'colorize')
@@ -925,8 +1061,10 @@ export const FastChannel = {
 
         const lockKey = `${floorScopeKey}:${mode}`;
         if (this.inFlightKeys.has(lockKey) || (!force && this.isFloorInFlight(idx, swipeId))) return null;
+        const floorController = typeof AbortController !== 'undefined' ? new AbortController() : null;
         this.inFlightKeys.add(lockKey);
         this.inFlightMeta.set(lockKey, { mesId: idx, wantChoices, wantColorize });
+        if (floorController) this.inFlightControllers.set(lockKey, floorController);
         this.lastErrorByFloor.delete(floorScopeKey);
         this.syncTopStatusPopup();
 
@@ -938,9 +1076,9 @@ export const FastChannel = {
         let lastErrText = '';
         try {
             // Cuckold/NTR anti-spoiler dual-view split:
-            // When behind-fold systems (e.g. A2_stealth_cuckold / A3_ntr_progression) are active,
-            // strip <details> from recentFloors so Task 1 choices NEVER peek behind the curtain,
-            // while isolating current floor's <details> into behindScenesForPatchOnly strictly for Task 3 <vde_state_patch>.
+            // ALWAYS strip <details> & <!-- [IDE_AST_TRACE] --> from recentFloors & choices prose so Task 1 choices
+            // NEVER peek behind folded behind-the-scenes blocks or IDE knowledge traces, while isolating current floor's
+            // <details> into behindScenesForPatchOnly strictly for Task 3 <vde_state_patch>.
             const hasBehindFold = typeof DesireEngine.hasActiveBehindFoldSystem === 'function'
                 ? DesireEngine.hasActiveBehindFoldSystem()
                 : false;
@@ -948,12 +1086,12 @@ export const FastChannel = {
                 ? extractBehindScenesDetailsText(rawMes, 400)
                 : '';
 
-            // Feed recent 3 purified floors for context
+            // Feed recent 3 purified floors for context (unconditionally stripping <details> & IDE_AST_TRACE)
             const recentFloors = [];
             for (let i = Math.max(0, idx - 3); i < idx; i++) {
                 const m = chat[i];
                 if (!m || m.is_system) continue;
-                const srcText = hasBehindFold ? stripDetailsBlocks(m.mes || '') : (m.mes || '');
+                const srcText = stripDetailsBlocks(m.mes || '');
                 const clean = purifyMessage(srcText, userState);
                 if (!clean) continue;
                 recentFloors.push({
@@ -963,13 +1101,13 @@ export const FastChannel = {
             }
 
             const uName = ctx.name1 || '希恩';
-            const protagonistStateCue = extractProtagonistSituationCue(rawMes);
+            const protagonistStateCue = extractProtagonistSituationCue(stripDetailsBlocks(rawMes));
             const priorChatRoles = collectPriorChatDynamicRoles(chat, idx, uName, 48);
             let rosterHints = [];
             if (wantColorize) {
                 const recentTexts = recentFloors.map(f => f.text);
-                const staticHints = getRosterPromptHints(origProse, recentTexts, 40);
-                const wbHints = await collectActiveWorldbookRosterHints([origProse, ...recentTexts].join('\n'), 14).catch(() => []);
+                const staticHints = getRosterPromptHints(origProseCleanForChoices, recentTexts, 40);
+                const wbHints = await collectActiveWorldbookRosterHints([origProseCleanForChoices, ...recentTexts].join('\n'), 14).catch(() => []);
                 const merged = [];
                 const seenBase = new Set();
                 for (const h of [...priorChatRoles, ...wbHints, ...staticHints]) {
@@ -983,8 +1121,8 @@ export const FastChannel = {
             }
 
             const indexed = wantColorize
-                ? buildIndexedProseForFastChannel(origProse)
-                : { indexedProse: origProse, items: [] };
+                ? buildIndexedProseForFastChannel(origProseCleanForChoices)
+                : { indexedProse: origProseCleanForChoices, items: [] };
 
             let reply = '';
             // Dedicated SAFETY_BLOCK / soft-refusal single-shot entropy re-roll retry (not blocked by autoRetryOnRefusal: false)
@@ -996,7 +1134,7 @@ export const FastChannel = {
                     : apiConfig;
                 const payloadMeta = buildFastChannelPayload({
                     apiConfig: effectiveApiCfg,
-                    origProse,
+                    origProse: origProseCleanForChoices,
                     indexedProse: indexed.indexedProse,
                     indexItems: indexed.items,
                     recentFloors: isSafetyRetry ? recentFloors.slice(-1) : recentFloors,
@@ -1012,9 +1150,10 @@ export const FastChannel = {
                     behindScenesForPatchOnly,
                 });
                 try {
-                    const out = await sendFastChannelHttp(effectiveApiCfg, payloadMeta);
+                    const out = await sendFastChannelHttp(effectiveApiCfg, payloadMeta, { signal: floorController?.signal });
                     if (!isSoftRefusalText(out)) {
                         reply = out;
+                        this.resetErrorFuse();
                         break;
                     }
                     if (isSafetyRetry) {
@@ -1037,6 +1176,11 @@ export const FastChannel = {
 
             if (!reply) return null;
 
+            // Cross-chat & cross-swipe anti-contamination write guard: silently discard if user switched chat or swiped while in-flight
+            if (getChatScopeKey() !== originChatScope || getCurrentFloorSwipeId(idx) !== swipeId) {
+                return null;
+            }
+
             // Piggyback Task 3: extract & strip <vde_state_patch> cleanly BEFORE parsing <sigea_choices> / <sigea_roles>
             const { cleanedText: replyForFc, patch: vdeStatePatch } = DesireEngine.extractAndStripStatePatch(reply);
             if (vdeStatePatch) {
@@ -1055,7 +1199,7 @@ export const FastChannel = {
                 try {
                     const rescuePayload = buildFastChannelPayload({
                         apiConfig,
-                        origProse: origProse.slice(-3600),
+                        origProse: origProseCleanForChoices.slice(-3600),
                         recentFloors: recentFloors.slice(-1),
                         protagonistName: uName,
                         protagonistStateCue,
@@ -1068,7 +1212,7 @@ export const FastChannel = {
                         protocol: 'indexed',
                         skipVdePiggyback: true,
                     });
-                    const rescueReply = await sendFastChannelHttp(apiConfig, rescuePayload);
+                    const rescueReply = await sendFastChannelHttp(apiConfig, rescuePayload, { signal: floorController?.signal });
                     if (rescueReply && !isSoftRefusalText(rescueReply)) {
                         const rescueParsed = parseFastChannelResponse(rescueReply);
                         if (rescueParsed.choices.length > 0) {
@@ -1078,6 +1222,11 @@ export const FastChannel = {
                 } catch (rescueErr) {
                     console.warn('[Sigea world] FastChannel choices rescue skipped:', rescueErr?.message || rescueErr);
                 }
+            }
+
+            // Re-check origin chat & swipe right before writing sidecar record
+            if (getChatScopeKey() !== originChatScope || getCurrentFloorSwipeId(idx) !== swipeId) {
+                return null;
             }
 
             const patch = {
@@ -1115,7 +1264,7 @@ export const FastChannel = {
 
                 if (useIndexedProjection) {
                     const projected = projectIndexedRolesToSpans(
-                        origProse,
+                        origProseCleanForChoices,
                         indexed.items,
                         parsed.roleMap,
                         parsed.aliases,
@@ -1126,13 +1275,11 @@ export const FastChannel = {
                     );
                     patch.spans = projected.spans;
                     patch.exactMatch = true;
-                    patch.origProseSnapshot = origProse;
                     patch.protocol = 'indexed';
                 } else if (parsed.annotatedProse) {
-                    const projected = projectTagsToSpans(origProse, parsed.annotatedProse, { ctxUserName: uName });
+                    const projected = projectTagsToSpans(origProseCleanForChoices, parsed.annotatedProse, { ctxUserName: uName });
                     patch.spans = projected.spans;
                     patch.exactMatch = projected.exactMatch;
-                    patch.origProseSnapshot = origProse;
                     patch.protocol = 'annotated';
                     for (const sp of projected.spans) addConfirmed(sp?.roleName);
                 }
@@ -1158,6 +1305,10 @@ export const FastChannel = {
             this.onFloorUpdated?.(idx, swipeId, saved);
             return saved;
         } catch (err) {
+            if (!err?.isSafety && err?.name !== 'AbortError' && userState.enableApiErrorFuse !== false) {
+                this.consecutiveErrorCount += 1;
+                if (this.consecutiveErrorCount >= 3) this.apiFuseTripped = true;
+            }
             lastErrText = formatConciseFcError(err);
             this.lastErrorByFloor.set(floorScopeKey, lastErrText);
             console.warn('[Sigea world] FastChannel silent fallback (main prose untouched):', err?.message || err);
@@ -1166,6 +1317,7 @@ export const FastChannel = {
         } finally {
             this.inFlightKeys.delete(lockKey);
             this.inFlightMeta.delete(lockKey);
+            this.inFlightControllers.delete(lockKey);
             this.syncTopStatusPopup();
             this.notifyStatus({ busy: false, mesId: idx, swipeId, mode, label: '', ...(lastErrText ? { error: lastErrText } : {}) });
         }

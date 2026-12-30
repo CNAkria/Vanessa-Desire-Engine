@@ -81,8 +81,8 @@ validateState();
 
 // 1. Version & manifest parity
 const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-assert.equal(EXTENSION_VERSION, '1.4.4');
-assert.equal(manifest.version, '1.4.4');
+assert.equal(EXTENSION_VERSION, '1.4.5');
+assert.equal(manifest.version, '1.4.5');
 
 // 2. Settings HTML themed bar & intact inline-drawer structure
 const settingsHtml = fs.readFileSync(path.join(rootDir, 'settings.html'), 'utf8');
@@ -122,14 +122,14 @@ assert.equal(UIManager.setLoadingState(false), false);
 assert.equal(topbarBtnEl.classList.contains('sw-busy'), false);
 assert.equal(topbarBtnEl.dataset.busyChannels, undefined);
 assert.equal(drawerPillEl.classList.contains('is-busy'), false);
-assert.match(drawerPillEl.textContent, /^已开启 · v1\.4\.4$/);
+assert.match(drawerPillEl.textContent, /^已开启 · v1\.4\.5$/);
 
 // 5. Desire paused state reflects in drawer pill
 const de = getDesireState();
 de.enabled = false;
 UIManager.syncDrawerSummaryPill();
 assert.equal(drawerPillEl.classList.contains('is-paused'), true);
-assert.match(drawerPillEl.textContent, /^已暂停 · v1\.4\.4$/);
+assert.match(drawerPillEl.textContent, /^已暂停 · v1\.4\.5$/);
 de.enabled = true;
 UIManager.syncDrawerSummaryPill();
 assert.equal(drawerPillEl.classList.contains('is-paused'), false);

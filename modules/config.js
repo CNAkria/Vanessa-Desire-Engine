@@ -1,8 +1,8 @@
-// modules/config.js — Vanessa Desire Engine v1.4.4 (Sigea-world v4.3.4 full shell) core constants & defaults
+// modules/config.js — Vanessa Desire Engine v1.4.5 (Sigea-world v4.3.4 full shell) core constants & defaults
 
 export const EXTENSION_NAME = 'Vanessa-Desire-Engine';
 export const DISPLAY_NAME = '🦋 梵妮莎的欲望引擎';
-export const EXTENSION_VERSION = '1.4.4';
+export const EXTENSION_VERSION = '1.4.5';
 export const CORE_SHELL_VERSION = '4.3.4';
 export const SCHEMA_VERSION = 2;
 export const SETTINGS_KEY = 'vanessa_desire_engine';
@@ -101,9 +101,11 @@ export const BUBBLE_STYLE_META = {
 
 export const REASONING_EFFORT_META = {
     auto:   { label: '自动推导（4H→low / 其他跟随酒馆或 medium）' },
+    minimal:{ label: '极速 (minimal)' },
     low:    { label: '低 (low · 提速 / 4H 推荐)' },
     medium: { label: '中 (medium · 4C / Helium 推荐)' },
     high:   { label: '高 (high · 深度推理)' },
+    xhigh:  { label: '极高 (xhigh · 超深度推理)' },
     none:   { label: '不发送字段 (none · 兼容非推理反代)' },
 };
 
@@ -188,6 +190,7 @@ export const FAST_CHANNEL_REASONING_EFFORT_META = {
     low:     { label: '低 (low · 默认推荐)' },
     medium:  { label: '中 (medium)' },
     high:    { label: '高 (high)' },
+    xhigh:   { label: '极高 (xhigh)' },
 };
 
 export const FAST_CHANNEL_EXTRA_PROMPT_TEMPLATE = [

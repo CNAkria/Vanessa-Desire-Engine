@@ -3,6 +3,7 @@
 import { getSTContext, userState, getEffectiveTheaterContext, getPersonaDataRecord } from './storage.js';
 import { getLilithDynamicPrompt, isStatModeEnabledFor } from './persona.js';
 import { EMOTION_LIST } from './config.js';
+import { buildNativeThinkingConfig } from './local_proxy_adapter.js';
 
 /**
  * Parse player bubble_reply / panel_chat input into:
@@ -107,7 +108,7 @@ export function sanitizeCompanionContextText(text) {
 export function resolveReasoningEffort(apiConfig = null, stContextOverride = null) {
     const pref = String(userState.reasoningEffort || 'auto').trim().toLowerCase();
     if (pref === 'none') return null;
-    if (pref === 'low' || pref === 'medium' || pref === 'high') return pref;
+    if (pref === 'minimal' || pref === 'low' || pref === 'medium' || pref === 'high' || pref === 'xhigh') return pref;
 
     const model = String(apiConfig?.model || userState.apiConfig?.model || '').toLowerCase();
     if (/hydrogen|(?:^|[-_/\s])4h(?:$|[-_/\s])/i.test(model)) {
@@ -115,7 +116,7 @@ export function resolveReasoningEffort(apiConfig = null, stContextOverride = nul
     }
     const ctx = stContextOverride || getSTContext();
     const stEffort = String(ctx?.chatCompletionSettings?.reasoning_effort || '').trim().toLowerCase();
-    if (stEffort === 'low' || stEffort === 'medium' || stEffort === 'high') {
+    if (stEffort === 'minimal' || stEffort === 'low' || stEffort === 'medium' || stEffort === 'high' || stEffort === 'xhigh') {
         return stEffort;
     }
     return 'medium';
@@ -1227,7 +1228,7 @@ export function buildKunlunRequestPayload({
         };
     }
 
-    // Google Native v1beta — strict user -> model -> user alternation
+    // Google Native v1beta — strict user -> model -> user alternation + thinkingConfig alignment
     const nativeMaxTokens = allowSmallMaxTokens
         ? Math.max(256, configuredMaxTokens)
         : Math.max(8192, configuredMaxTokens);
@@ -1235,6 +1236,15 @@ export function buildKunlunRequestPayload({
         role: t.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: t.content }],
     }));
+    const resolvedNativeEffort = resolveReasoningEffort(apiConfig, stContextOverride);
+    const nativeGenCfg = {
+        temperature,
+        maxOutputTokens: nativeMaxTokens,
+    };
+    const nativeThinking = buildNativeThinkingConfig(resolvedNativeEffort);
+    if (nativeThinking) {
+        nativeGenCfg.thinkingConfig = nativeThinking;
+    }
 
     return {
         apiType: 'native',
@@ -1243,15 +1253,13 @@ export function buildKunlunRequestPayload({
         isPureLilith: isPureLilithCall,
         multiTurnPanel: useTrueMultiTurnPanel,
         tavernPresetSynced: Boolean(tavernSandbox?.synced),
+        reasoningEffort: resolvedNativeEffort,
         body: {
             systemInstruction: {
                 parts: [{ text: systemText }],
             },
             contents,
-            generationConfig: {
-                temperature,
-                maxOutputTokens: nativeMaxTokens,
-            },
+            generationConfig: nativeGenCfg,
             safetySettings,
         },
     };

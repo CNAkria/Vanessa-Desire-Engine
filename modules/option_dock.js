@@ -591,6 +591,7 @@ export const OptionDock = {
             if (nextCollapsed) {
                 this.cfgOpen = false;
                 this.openVisualSlotIdx = -1;
+                this.inlinePaletteOpen = false;
             }
             userState.voidCoreCollapsed = nextCollapsed;
             userState.optionDockCollapsed = nextCollapsed;
@@ -967,7 +968,7 @@ export const OptionDock = {
         ctrlBox.appendChild(toastEl);
         frag.appendChild(ctrlBox);
 
-        // Collapsible trigger bar for the 420-role palette drawer (collapsed by default so bottom dock stays compact ~165px)
+        // Collapsible trigger bar for the 423-role palette drawer (collapsed by default so bottom dock stays compact ~165px)
         const appearedRoles = ProseColorizer.getLatestFloorAppearedRoles();
         const palToggleBtn = document.createElement('button');
         palToggleBtn.type = 'button';

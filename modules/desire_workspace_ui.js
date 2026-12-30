@@ -1,8 +1,8 @@
-// modules/desire_workspace_ui.js — Unified Isomorphic Vanessa Desire Engine v1.2.0 Workspace Renderer
+// modules/desire_workspace_ui.js — Unified Isomorphic Vanessa Desire Engine v1.4.5 Workspace Renderer
 // Shared 7-tab order between floating panel (#page-desire, hostMode='panel') and bottom dock (hostMode='dock'),
-// plus standalone primary pages #page-achievements and #page-worldbook.
+// plus standalone primary pages #page-fetish, #page-achievements and #page-worldbook.
 
-import { userState, saveState } from './storage.js';
+import { userState, saveState, getSTContext } from './storage.js';
 import {
     TAB1_SUBJECT_SPEC,
     PROSE_STYLE_FOLDERS,
@@ -53,6 +53,21 @@ import {
     listDesireWorldbookEntries,
 } from './desire_worldbook_bridge.js';
 import { syncDesirePrompts } from './desire_prompt_composer.js';
+import {
+    queryLocalLexiconEntries,
+    isFastIndexReady,
+    ensureLocalScannerFullyReady,
+    getLocalEntryContentSync,
+} from './desire_local_scanner.js';
+import {
+    ensureFetishEncyclopediaLoaded,
+    isFetishEncyclopediaReady,
+    getFetishSummaryStats,
+    getFetishVolumes,
+    queryFetishEntries,
+    getFetishEntryByUid,
+    getLastFetishScanHits,
+} from './desire_fetish_engine.js';
 
 // Unified 7 two-char sub-tabs in identical order across floating panel and bottom dock
 export const VDE_ENGINE_TABS = Object.freeze([
@@ -125,26 +140,155 @@ const QUICK_ACCESSORY_PRESETS = Object.freeze([
 ]);
 
 const QUICK_CAT_RAIL = Object.freeze([
-    { id: 'toys',     icon: '🧸', label: `玩具道具 (${VDE_FULL_QUICK_REPLIES.toyGroups.length}类)` },
-    { id: 'push',     icon: '🔥', label: '推进调度' },
-    { id: 'foreplay', icon: '💋', label: '亲密前戏' },
-    { id: 'poses',    icon: '🧘', label: '体位变速' },
-    { id: 'climax',   icon: '💦', label: '射精事后' },
-    { id: 'undress',  icon: '🪞', label: '脱衣神态' },
-    { id: 'extreme',  icon: '⛓️', label: `极限调教 (${VDE_FULL_QUICK_REPLIES.extremeGroups.length}类)` },
-    { id: 'theaters', icon: '🎬', label: '番外剧场' },
-    { id: 'v7vault',  icon: '📚', label: `调教题库 (${VDE_FULL_QUICK_REPLIES.v7TuningVolumes.length}章)` },
-    { id: 'builder',  icon: '🧩', label: '五步组装' },
+    { id: 'hypno_crest', icon: '🌀', label: '催眠淫纹' },
+    { id: 'weirdprops',  icon: '🔮', label: `奇葩秘器 (${(VDE_FULL_QUICK_REPLIES.weirdPropGroups || []).length}类)` },
+    { id: 'toys',        icon: '🧸', label: `玩具道具 (${(VDE_FULL_QUICK_REPLIES.toyGroups || []).length}类)` },
+    { id: 'push',        icon: '🔥', label: '推进调度' },
+    { id: 'foreplay',    icon: '💋', label: '亲密前戏' },
+    { id: 'poses',       icon: '🧘', label: '体位变速' },
+    { id: 'femlead',     icon: '👩‍❤️‍👨', label: '女方主动' },
+    { id: 'climax',      icon: '💦', label: '射精事后' },
+    { id: 'undress',     icon: '👗', label: '脱衣神态' },
+    { id: 'extreme',     icon: '⛓️', label: `极限调教 (${(VDE_FULL_QUICK_REPLIES.extremeGroups || []).length}类)` },
+    { id: 'theaters',    icon: '🎬', label: '番外剧场' },
+    { id: 'v7scenes',    icon: '📖', label: `剧情片段 (${VDE_FULL_QUICK_REPLIES.v7SceneMeta?.totalScenes || 634}幕)` },
+    { id: 'v7vault',     icon: '📚', label: `调教题库 (${(VDE_FULL_QUICK_REPLIES.v7TuningVolumes || []).length}章)` },
+    { id: 'bl',          icon: '👬', label: '男同BL', requireUid: 4947 },
+    { id: 'builder',     icon: '🧩', label: '五步组装' },
 ]);
+
+export function getVisibleQuickCatRail() {
+    return QUICK_CAT_RAIL.filter(c => !c.requireUid || DesireEngine.isUidEnabled(c.requireUid));
+}
 
 const QUICK_CAT_BADGE = Object.freeze({
     push: '调度',
     foreplay: '前戏',
     poses: '体位',
+    femlead: '女主导',
     climax: '事后',
     undress: '神态',
     theaters: '剧场',
+    bl: '男同',
 });
+
+// ==================== Lazy Gzip Loader for 634-Scene Story Library (assets/vde_qr_scenes.json.gz) ====================
+
+let qrScenesCache = null;
+let qrScenesPromise = null;
+const QR_SCENES_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vde_qr_scenes.json.gz';
+
+async function gunzipQrScenesBytes(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (u8.length >= 2 && !(u8[0] === 0x1f && u8[1] === 0x8b)) {
+        return JSON.parse(new TextDecoder('utf-8').decode(u8));
+    }
+    if (typeof DecompressionStream === 'function') {
+        const ds = new DecompressionStream('gzip');
+        const stream = new Blob([u8]).stream().pipeThrough(ds);
+        const txt = await new Response(stream).text();
+        return JSON.parse(txt);
+    }
+    const zlib = await import('node:zlib');
+    return JSON.parse(zlib.gunzipSync(Buffer.from(u8)).toString('utf8'));
+}
+
+export async function ensureQrScenesLoaded({ force = false } = {}) {
+    if (qrScenesCache && !force) return qrScenesCache;
+    if (qrScenesPromise && !force) return qrScenesPromise;
+    qrScenesPromise = (async () => {
+        let href = `${QR_SCENES_FALLBACK_URL}?v=1.4.5`;
+        try {
+            if (import.meta && import.meta.url) {
+                const u = new URL('../assets/vde_qr_scenes.json.gz', import.meta.url);
+                u.searchParams.set('v', '1.4.5');
+                href = u.href;
+            }
+        } catch { /* fallback */ }
+        if (typeof fetch === 'function') {
+            try {
+                const resp = await fetch(href);
+                if (resp && resp.ok) {
+                    const arr = new Uint8Array(await resp.arrayBuffer());
+                    const parsed = await gunzipQrScenesBytes(arr);
+                    if (parsed && Array.isArray(parsed.books)) {
+                        qrScenesCache = parsed;
+                        return qrScenesCache;
+                    }
+                }
+            } catch { /* fallback to fs */ }
+        }
+        try {
+            const fs = await import('node:fs');
+            const path = await import('node:path');
+            const { fileURLToPath } = await import('node:url');
+            const here = path.dirname(fileURLToPath(import.meta.url));
+            const diskPath = path.resolve(here, '../assets/vde_qr_scenes.json.gz');
+            if (fs.existsSync(diskPath)) {
+                const parsed = await gunzipQrScenesBytes(fs.readFileSync(diskPath));
+                if (parsed && Array.isArray(parsed.books)) {
+                    qrScenesCache = parsed;
+                    return qrScenesCache;
+                }
+            }
+        } catch { /* browser env */ }
+        return null;
+    })();
+    try {
+        return await qrScenesPromise;
+    } finally {
+        qrScenesPromise = null;
+    }
+}
+
+export function isQrScenesReady() {
+    return Boolean(qrScenesCache && Array.isArray(qrScenesCache.books));
+}
+
+export function queryQrScenes({ keyword = '', book = '', page = 1, pageSize = 24 } = {}) {
+    if (!isQrScenesReady()) {
+        return { ready: false, totalScenes: 634, bookCount: 24, books: [], totalMatched: 0, page: 1, totalPages: 1, items: [] };
+    }
+    const kw = String(keyword || '').trim().toLowerCase();
+    const bookFilter = String(book || '').trim();
+    const matched = [];
+    for (let bIdx = 0; bIdx < qrScenesCache.books.length; bIdx++) {
+        const b = qrScenesCache.books[bIdx];
+        if (bookFilter && b.book !== bookFilter) continue;
+        const scenes = Array.isArray(b.scenes) ? b.scenes : [];
+        for (let sIdx = 0; sIdx < scenes.length; sIdx++) {
+            const sc = scenes[sIdx];
+            if (kw) {
+                const hit = String(sc.title || '').toLowerCase().includes(kw)
+                    || String(b.book || '').toLowerCase().includes(kw)
+                    || String(sc.prompt || '').toLowerCase().includes(kw);
+                if (!hit) continue;
+            }
+            matched.push({
+                bIdx,
+                sIdx,
+                book: b.book,
+                title: sc.title,
+                prompt: sc.prompt,
+                preview: String(sc.prompt || '').replace(/\s+/g, ' ').slice(0, 96),
+            });
+        }
+    }
+    const safeSize = Math.max(8, Math.min(60, Number(pageSize) || 24));
+    const totalPages = Math.max(1, Math.ceil(matched.length / safeSize));
+    const safePage = Math.max(1, Math.min(totalPages, Number(page) || 1));
+    const start = (safePage - 1) * safeSize;
+    return {
+        ready: true,
+        totalScenes: Number(qrScenesCache.totalScenes) || matched.length,
+        bookCount: qrScenesCache.books.length,
+        books: qrScenesCache.books.map((b, idx) => ({ idx, book: b.book, count: Number(b.count) || (b.scenes || []).length })),
+        totalMatched: matched.length,
+        page: safePage,
+        totalPages,
+        items: matched.slice(start, start + safeSize),
+    };
+}
 
 const BUILDER_OPTIONS = Object.freeze({
     who:    ['贴近对方身侧', '从背后环住对方', '俯身压近对方', '将对方揽进怀里', '在镜前托住对方'],
@@ -225,6 +369,7 @@ export function mapLegacyDesireTab(rawTab) {
         tab3: 'systems',
         tab4: 'worldbook',
         worldbook: 'worldbook',
+        fetish: 'fetish',
         achievements: 'achievements',
         micro: 'quick',
         play: 'quick',
@@ -300,6 +445,14 @@ const localUi = {
     dwForgeName: '',
     dwForgeTarget: '',
     dwForgeEffect: '',
+    qrSceneBook: '',
+    qrSceneQuery: '',
+    qrScenePage: 1,
+    v7Page: 1,
+    hypnoTargetDraft: '',
+    hypnoOrderDraft: '',
+    hypnoRuleDraft: '',
+    crestTargetDraft: '',
     renderRev: 0,
 };
 
@@ -359,11 +512,24 @@ function renderControlSection(de, sectionId) {
                 ${scanRep.anchorSummary ? `<div style="opacity:0.8; margin-bottom:4px;">落位：${esc(scanRep.anchorSummary)}</div>` : ''}
                 ${scanRep.constantItems?.length ? `<div style="margin-bottom:3px;"><span style="color:#fbbf24;">常驻底盘：</span>${scanRep.constantItems.map(c => `#${c.uid} ${esc(c.comment)}`).join('、')}</div>` : ''}
                 ${scanRep.mutexPicks?.length ? `<div style="margin-bottom:3px;"><span style="color:#f472b6;">互斥池（每池 1 条）：</span>${scanRep.mutexPicks.map(p => `[${esc(p.groupLabel)}] #${p.uid} ${esc(p.comment)}`).join('；')}</div>` : ''}
-                ${scanRep.inspirePicks?.length ? `<div><span style="color:#34d399;">灵感玩法池（候选自选）：</span>${scanRep.inspirePicks.map(g => `[${esc(g.groupLabel)} · 抽${g.picked.length}/${g.poolSize}] ${g.picked.map(x => `#${x.uid} ${esc(x.comment)}`).join(' / ')}`).join('；')}</div>` : ''}
+                ${scanRep.inspirePicks?.length ? `<div style="margin-bottom:3px;"><span style="color:#34d399;">灵感玩法池（候选自选）：</span>${scanRep.inspirePicks.map(g => `[${esc(g.groupLabel)} · 抽${g.picked.length}/${g.poolSize}] ${g.picked.map(x => `#${x.uid} ${esc(x.comment)}`).join(' / ')}`).join('；')}</div>` : ''}
+                ${scanRep.fetishHits?.length ? `<div><span style="color:#fde047;">性癖百科（1:1 非随机 · ${scanRep.fetishHits.length} 条）：</span>${scanRep.fetishHits.map(f => `[${esc(f.vol)}卷${f.pinned ? '·常驻' : ''}] ${esc(f.title)}`).join('、')}</div>` : ''}
             </div>
-        ` : `<div class="vde-hint-line" style="margin-top:6px;">发送任意一条消息后，此处实时显示本轮毫秒级扫描耗时、各池抽中词条与昆仑缝合位落点</div>`;
+        ` : `<div class="vde-hint-line" style="margin-top:6px;">发送任意一条消息后，此处实时显示本轮毫秒级扫描耗时、各池抽中词条、性癖百科命中与昆仑缝合位落点</div>`;
 
         return `
+            <div class="vde-sec-card vde-master-hero-card${masterOn ? ' is-on' : ' is-off'}">
+                <div class="vde-master-hero-row">
+                    <div class="vde-master-hero-info">
+                        <div class="vde-master-hero-title">🦋 启用欲望引擎</div>
+                        <div class="vde-master-hero-sub">${masterOn
+                            ? '已激活：本地极速词库 + 3,074 性癖百科 + 实时状态就绪'
+                            : '已完全停用：零提示词注入 · 零后台扫描 · 零成就弹窗'}</div>
+                    </div>
+                    <button type="button" class="vde-switch vde-switch-lg${masterOn ? ' is-on' : ''}" data-vde-act="toggle-master" aria-pressed="${masterOn ? 'true' : 'false'}" aria-label="启用欲望引擎"></button>
+                </div>
+            </div>
+
             <div class="vde-sec-card vde-preset-hero-card">
                 <div class="vde-sec-head">
                     <span>欲望系统预设（第 1 层）</span>
@@ -383,15 +549,6 @@ function renderControlSection(de, sectionId) {
                 <div class="vde-inline-form">
                     <input type="text" class="vde-input-sm vde-desire-preset-name-inp" value="${esc(localUi.desirePresetDraftName)}" placeholder="保存当前欲望系统配置为新预设…" style="flex:1; min-width:0;" />
                     <button type="button" class="vde-btn-xs is-accent" data-vde-act="save-desire-preset">保存预设</button>
-                </div>
-                <div class="vde-uid-row${masterOn ? ' is-on' : ''}">
-                    <div class="vde-uid-main">
-                        <div class="vde-uid-title">对当前聊天启用欲望引擎</div>
-                        <div class="vde-uid-desc">关闭后立即停止全部欲望提示词与词库注入</div>
-                    </div>
-                    <div class="vde-uid-ops">
-                        <button type="button" class="vde-switch${masterOn ? ' is-on' : ''}" data-vde-act="toggle-master" aria-pressed="${masterOn ? 'true' : 'false'}" aria-label="对当前聊天启用欲望引擎"></button>
-                    </div>
                 </div>
                 <div class="vde-uid-row${aiProactiveOn ? ' is-on' : ''}">
                     <div class="vde-uid-main">
@@ -797,16 +954,83 @@ function renderStyleSection(de, sectionId) {
     return renderOutfitDispatchBlock(de);
 }
 
-function renderOutfitDispatchBlock(de) {
-    const q = String(localUi.outfit575Query || '').trim().toLowerCase();
-    const filtered575 = q
+export function searchAllOutfitsAndAccessories(query = '', { limit = 40 } = {}) {
+    const de = getDesireState();
+    const q = String(query || '').trim().toLowerCase();
+    const seen = new Set();
+    const combined = [];
+
+    // 1. Built-in V1.2 L1_2 (outfits) + L1_3 (stockings/shoes/gloves/glasses/fetish accessories)
+    let v12Total = 0;
+    if (isFastIndexReady()) {
+        const v12Res = queryLocalLexiconEntries({
+            keyword: q,
+            l1Token: ['⟦L1_2⟧', '⟦L1_3⟧'],
+            excludeRelay: true,
+            uidStates: de.uidStates || {},
+            localOverrides: de.localEntryOverrides || null,
+            limit: 0,
+        });
+        for (const it of (v12Res.items || [])) {
+            if (it.reqGateUid > 0 && !DesireEngine.isUidEnabled(it.reqGateUid)) continue;
+            v12Total += 1;
+            const title = String(it.comment || `词条 #${it.uid}`).trim();
+            const normKey = title.toLowerCase();
+            if (seen.has(normKey)) continue;
+            seen.add(normKey);
+            if (!limit || combined.length < limit) {
+                combined.push({
+                    src: 'v12',
+                    id: String(it.uid),
+                    uid: it.uid,
+                    name: title,
+                    badge: it.groupLabel || (it.group?.includes('acc') || it.group?.includes('sock') ? 'V1.2 单品' : 'V1.2 穿搭'),
+                    description: String(it.contentPreview || '').replace(/\s+/g, ' ').slice(0, 96),
+                });
+            }
+        }
+    }
+
+    // 2. Classic 575 Outfit Manager catalog (full backwards compatibility)
+    const matched575 = q
         ? OUTFIT_MANAGER_575.filter(o =>
             String(o.name || '').toLowerCase().includes(q) ||
             String(o.category || '').toLowerCase().includes(q) ||
             String(o.style || '').toLowerCase().includes(q) ||
             String(o.description || '').toLowerCase().includes(q)
-        ).slice(0, 30)
-        : OUTFIT_MANAGER_575.slice(0, 20);
+        )
+        : OUTFIT_MANAGER_575;
+
+    for (const o of matched575) {
+        const normKey = String(o.name || '').trim().toLowerCase();
+        if (seen.has(normKey)) continue;
+        seen.add(normKey);
+        if (!limit || combined.length < limit) {
+            combined.push({
+                src: 'outfit_575',
+                id: String(o.id),
+                uid: null,
+                name: o.name,
+                badge: o.category || o.style || '575 精选',
+                description: String(o.description || '').slice(0, 96),
+            });
+        }
+    }
+
+    return {
+        total: v12Total + matched575.length,
+        v12Total,
+        classicTotal: matched575.length,
+        items: limit ? combined.slice(0, limit) : combined,
+    };
+}
+
+function renderOutfitDispatchBlock(de) {
+    const q = String(localUi.outfit575Query || '').trim();
+    const res = localUi.outfit575Open ? searchAllOutfitsAndAccessories(q, { limit: 40 }) : null;
+    const totalBadge = res
+        ? `${res.total.toLocaleString('en-US')} 条`
+        : (isFastIndexReady() ? '4,628+ 条 V1.2' : '575+ 条');
 
     return `
         <div class="vde-sec-card">
@@ -821,12 +1045,12 @@ function renderOutfitDispatchBlock(de) {
             </div>
         </div>
         <div class="vde-sec-card">
-            <div class="vde-sec-head"><span>外穿与局部恋物单品分离钉选槽</span></div>
+            <div class="vde-sec-head"><span>外穿与局部恋物单品分离钉选槽（按聊天独立）</span></div>
             <div class="vde-pin-slot-line">
                 <span class="vde-micro-lbl">外穿槽 (1)：</span>
                 ${de.pinnedOuterOutfit
                     ? `<span class="vde-pin-tag">${esc(de.pinnedOuterOutfit.title)} <button type="button" data-vde-act="unpin-outer">✕</button></span>`
-                    : '<span class="vde-hint-line">未钉选（可从 575 套穿搭或独立「词库」页钉入）</span>'}
+                    : '<span class="vde-hint-line">未钉选（可从下方直搜或独立「词库」页钉入）</span>'}
             </div>
             <div class="vde-pin-slot-line">
                 <span class="vde-micro-lbl">局部单品槽 (${(de.pinnedAccessories || []).length}/3)：</span>
@@ -843,23 +1067,26 @@ function renderOutfitDispatchBlock(de) {
         </div>
         <div class="vde-sec-card">
             <div class="vde-sec-head">
-                <span>575 套穿搭速搜钉选</span>
+                <span>穿搭与恋物单品全库速搜 <span class="vde-badge-sm">${esc(totalBadge)}</span></span>
                 <button type="button" class="vde-btn-xs" data-vde-act="toggle-575">${localUi.outfit575Open ? '收起' : '展开搜衣'}</button>
             </div>
             ${localUi.outfit575Open ? `
-                <input type="search" class="vde-input-sm" data-vde-search="outfit575" value="${esc(localUi.outfit575Query)}" placeholder="搜 575 套穿搭（如 旗袍/黑丝/女仆/居家）…" style="width:100%;" />
+                <input type="search" class="vde-input-sm" data-vde-search="outfit575" value="${esc(localUi.outfit575Query)}" placeholder="搜 V1.2 穿搭/丝袜/高跟/手套/眼镜/575 精选（如 旗袍/黑丝/女仆）…" style="width:100%;" />
                 <div class="vde-outfit575-list">
-                    ${filtered575.map(o => `
+                    ${res.items.length === 0 ? '<div class="vde-empty-box">未找到匹配的穿搭或单品，请更换关键词</div>' : res.items.map(o => `
                         <div class="vde-outfit575-row">
                             <div class="vde-uid-main">
-                                <div class="vde-uid-title">${esc(o.name)} <span class="vde-badge-sm">${esc(o.category || o.style || '')}</span></div>
-                                <div class="vde-uid-desc">${esc(String(o.description || '').slice(0, 82))}</div>
+                                <div class="vde-uid-title">${esc(o.name)} <span class="vde-badge-sm">${esc(o.badge)}</span></div>
+                                <div class="vde-uid-desc">${esc(o.description)}</div>
                             </div>
-                            <button type="button" class="vde-btn-xs" data-vde-act="pin-575" data-id="${esc(o.id)}">钉外穿</button>
+                            <div class="vde-outfit-dual-ops">
+                                <button type="button" class="vde-btn-xs is-accent" data-vde-act="pin-outfit-entry" data-src="${esc(o.src)}" data-id="${esc(o.id)}">钉外穿</button>
+                                <button type="button" class="vde-btn-xs" data-vde-act="pin-acc-entry" data-src="${esc(o.src)}" data-id="${esc(o.id)}">叠挂单品</button>
+                            </div>
                         </div>
                     `).join('')}
                 </div>
-            ` : '<div class="vde-hint-line">展开可按风格与关键词检索并钉入外穿槽</div>'}
+            ` : '<div class="vde-hint-line">展开直搜 V1.2 全量穿搭与恋物单品（含 575 精选），一键钉入外穿槽或叠挂局部单品槽</div>'}
         </div>
     `;
 }
@@ -1323,8 +1550,10 @@ function buildStatusCardsModel(de, dossier) {
                         <span>幕后真实动向</span>
                         <span class="vde-badge-sm">${revealed ? '点击隐藏保持苦主沉浸' : '点击偷看幕后真相'}</span>
                     </div>
-                    <div class="vde-spoiler-content">${esc(sc.behindNote)}</div>
-                    ${!revealed ? '<div class="vde-spoiler-mask">防剧透毛玻璃遮罩 · 点击偷看幕后真相</div>' : ''}
+                    <div class="vde-spoiler-mask${revealed ? ' is-revealed' : ''}">
+                        <div class="vde-spoiler-content">${esc(sc.behindNote)}</div>
+                        ${!revealed ? '<div class="vde-spoiler-overlay-hint">防剧透毛玻璃遮罩 · 点击偷看幕后真相</div>' : ''}
+                    </div>
                 </div>
                 <div class="vde-micro-lbl">隐秘修罗场场景灯（点击填入试探指令）</div>
                 <div class="vde-chip-row">
@@ -1756,6 +1985,154 @@ function renderChainTray(de) {
     `;
 }
 
+function renderHypnoCrestView(de) {
+    const hc = VDE_FULL_QUICK_REPLIES.hypnoCrest || {};
+    const hyp = hc.hypnotism || {};
+    const cr = hc.lewdCrest || {};
+    const hypnoSt = DesireEngine.getChatHypnoState();
+    const crestSt = DesireEngine.getChatCrestState();
+    const activeChar = de.activeCharName || getSTContext()?.name2 || '{{char}}';
+    const hypnoTarget = localUi.hypnoTargetDraft || hypnoSt.target || activeChar;
+    const crestTarget = localUi.crestTargetDraft || crestSt.target || activeChar;
+    const rules = Array.isArray(hypnoSt.commonSenseRules) ? hypnoSt.commonSenseRules : [];
+    const pleasure = Math.max(0, Math.round(Number(crestSt.pleasure) || 0));
+    const pleasurePct = Math.max(0, Math.min(100, pleasure));
+    const templates = Array.isArray(hyp.commonSenseTemplates) ? hyp.commonSenseTemplates : [];
+    const bodyAct = (hyp.instantActions || []).find(a => a.id === 'body_control') || {};
+
+    return `
+        <div class="vde-hc-stack">
+            <div class="vde-sec-card vde-hypno-card">
+                <div class="vde-sec-head">
+                    <span>🌀 经典催眠术 V2</span>
+                    <span class="vde-badge-sm${(rules.length > 0 || hypnoSt.constrainedMode || hypnoSt.dollMode) ? ' is-accent' : ''}">${hypnoSt.dollMode ? '洋娃娃模式中' : hypnoSt.constrainedMode ? '禁锢模式中' : rules.length > 0 ? `常识改写 ${rules.length} 条` : '待命'}</span>
+                </div>
+                <div class="vde-inline-form">
+                    <span class="vde-micro-lbl">目标：</span>
+                    <input type="text" class="vde-input-sm vde-hypno-target" value="${esc(hypnoTarget)}" placeholder="默认当前女主（可改目标名）" style="flex:1; min-width:0;" />
+                    <button type="button" class="vde-btn-xs" data-vde-act="hypno-reset">重置催眠</button>
+                </div>
+                <div class="vde-inline-form">
+                    <input type="text" class="vde-input-sm vde-hypno-order" value="${esc(localUi.hypnoOrderDraft)}" placeholder="${esc(bodyAct.orderPlaceholder || '输入身体操纵命令…')}" style="flex:1; min-width:0;" />
+                </div>
+                <div class="vde-chip-row">
+                    <button type="button" class="vde-btn-xs is-accent" data-vde-act="hypno-instant-body">🖐️ 身体操纵（瞬发）</button>
+                    <button type="button" class="vde-btn-xs is-accent" data-vde-act="hypno-instant-climax">⚡ 强制高潮（瞬发）</button>
+                </div>
+                <div class="vde-micro-lbl" style="margin-top:6px;">常识篡改（跨轮持续 · 本聊天独立）</div>
+                <div class="vde-inline-form">
+                    <input type="text" class="vde-input-sm vde-hypno-rule-inp" value="${esc(localUi.hypnoRuleDraft)}" placeholder="新增一条持续生效的常识规则…" style="flex:1; min-width:0;" />
+                    <button type="button" class="vde-btn-xs is-accent" data-vde-act="hypno-add-rule">添加</button>
+                </div>
+                <div class="vde-chip-row">
+                    ${templates.map((tpl, idx) => `
+                        <button type="button" class="vde-mini-chip" data-vde-act="hypno-add-tpl" data-idx="${idx}" title="${esc(tpl)}">+ ${esc(tpl.slice(0, 14))}</button>
+                    `).join('')}
+                </div>
+                ${rules.length > 0 ? `
+                    <div class="vde-hc-rule-list">
+                        ${rules.map((r, idx) => `
+                            <div class="vde-hc-rule-row">
+                                <span>${idx + 1}. ${esc(r)}</span>
+                                <button type="button" class="vde-btn-xs" data-vde-act="hypno-rm-rule" data-idx="${idx}">×</button>
+                            </div>
+                        `).join('')}
+                    </div>
+                ` : ''}
+                <div class="vde-uid-row${hypnoSt.constrainedMode ? ' is-on' : ''}">
+                    <div class="vde-uid-main">
+                        <div class="vde-uid-title">🔒 禁锢模式（保留清醒意识 · 失去肢体自主权）</div>
+                        <div class="vde-uid-desc">开启后跨轮持续注入，与洋娃娃模式自动互斥</div>
+                    </div>
+                    <div class="vde-uid-ops">
+                        <button type="button" class="vde-switch${hypnoSt.constrainedMode ? ' is-on' : ''}" data-vde-act="hypno-toggle-constrained" aria-pressed="${hypnoSt.constrainedMode ? 'true' : 'false'}"></button>
+                    </div>
+                </div>
+                <div class="vde-uid-row${hypnoSt.dollMode ? ' is-on' : ''}">
+                    <div class="vde-uid-main">
+                        <div class="vde-uid-title">🎎 洋娃娃模式（丧失意识防备 · 关闭自动留余韵失忆）</div>
+                        <div class="vde-uid-desc">关闭瞬间自动填入并挂入失忆留余韵解除指令</div>
+                    </div>
+                    <div class="vde-uid-ops">
+                        <button type="button" class="vde-switch${hypnoSt.dollMode ? ' is-on' : ''}" data-vde-act="hypno-toggle-doll" aria-pressed="${hypnoSt.dollMode ? 'true' : 'false'}"></button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="vde-sec-card vde-crest-card">
+                <div class="vde-sec-head">
+                    <span>💜 快感引爆淫纹 V2</span>
+                    <span class="vde-badge-sm${crestSt.active ? ' is-accent' : ''}">${crestSt.active ? `已烙印 · 蓄积 ${pleasure}` : '未烙印'}</span>
+                </div>
+                <div class="vde-hint-line">${esc(cr.intro || '烙印期间角色表面封锁快感并暗中蓄积（微弱幽光 +10 / 明亮紫光 +20），引爆时按蓄积阶位一次性爆发')}</div>
+                <div class="vde-inline-form">
+                    <span class="vde-micro-lbl">烙印对象：</span>
+                    <input type="text" class="vde-input-sm vde-crest-target" value="${esc(crestTarget)}" placeholder="默认当前女主" style="flex:1; min-width:0;" />
+                    ${crestSt.active ? '<button type="button" class="vde-btn-xs" data-vde-act="crest-reset">清除</button>' : ''}
+                </div>
+                <div class="vde-hz-prog-track"><div class="vde-hz-prog-fill" style="width:${pleasurePct}%;"></div></div>
+                <div class="vde-chip-row" style="margin-top:4px;">
+                    <button type="button" class="vde-btn-xs is-accent" data-vde-act="crest-imprint">💜 烙印快感引爆淫纹</button>
+                    <button type="button" class="vde-btn-xs" data-vde-act="crest-adjust" data-delta="15">+15 蓄积</button>
+                    <button type="button" class="vde-btn-xs" data-vde-act="crest-adjust" data-delta="30">+30 蓄积</button>
+                    <button type="button" class="vde-btn-xs vde-btn-danger" data-vde-act="crest-detonate">💥 引爆淫纹 (${pleasure})</button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderV7ScenesView() {
+    if (!isQrScenesReady()) {
+        ensureQrScenesLoaded().then((ok) => {
+            if (ok) DesireWorkspace.refreshAllMounted();
+        }).catch(() => {});
+        return `
+            <div class="vde-empty-box vde-skeleton-box">正在加载 634 幕剧情片段库…</div>
+        `;
+    }
+    const res = queryQrScenes({
+        keyword: localUi.qrSceneQuery,
+        book: localUi.qrSceneBook,
+        page: localUi.qrScenePage,
+        pageSize: 24,
+    });
+    return `
+        <div class="vde-v7-box">
+            <input type="search" class="vde-input-sm" data-vde-search="qr-scenes" value="${esc(localUi.qrSceneQuery)}" placeholder="搜 24 本书共 ${res.totalScenes} 幕剧情片段标题或正文…" style="width:100%;" />
+            <div class="vde-fetish-vol-strip">
+                <button type="button" class="vde-mini-chip${!localUi.qrSceneBook ? ' is-on' : ''}" data-vde-act="qr-scene-book" data-val="">全部 (${res.totalScenes})</button>
+                ${res.books.map(b => `
+                    <button type="button" class="vde-mini-chip${localUi.qrSceneBook === b.book ? ' is-on' : ''}" data-vde-act="qr-scene-book" data-val="${esc(b.book)}">${esc(b.book.slice(0, 14))} (${b.count})</button>
+                `).join('')}
+            </div>
+            <div class="vde-wb-browser-head">
+                <span>匹配 ${res.totalMatched} 幕 · 第 ${res.page}/${res.totalPages} 页</span>
+                <div class="vde-seg-group">
+                    <button type="button" class="vde-btn-xs" data-vde-act="qr-scene-page" data-page="${Math.max(1, res.page - 1)}"${res.page <= 1 ? ' disabled' : ''}>上页</button>
+                    <button type="button" class="vde-btn-xs" data-vde-act="qr-scene-page" data-page="${Math.min(res.totalPages, res.page + 1)}"${res.page >= res.totalPages ? ' disabled' : ''}>下页</button>
+                </div>
+            </div>
+            <div class="vde-v7-list">
+                ${res.items.length === 0 ? `
+                    <div class="vde-empty-box">
+                        <div>未匹配到剧情片段</div>
+                        <button type="button" class="vde-btn-xs" data-vde-act="qr-scene-clear" style="margin-top:6px;">清空筛选</button>
+                    </div>
+                ` : res.items.map(sc => `
+                    <div class="vde-scene-row">
+                        <button type="button" class="vde-scene-main" data-vde-act="qr-scene-pick" data-bidx="${sc.bIdx}" data-sidx="${sc.sIdx}" title="${esc(sc.preview)}">
+                            <div class="vde-uid-title">${esc(sc.title)} <span class="vde-badge-sm">${esc(sc.book.slice(0, 12))}</span></div>
+                            <div class="vde-uid-desc">${esc(sc.preview)}</div>
+                        </button>
+                        <button type="button" class="vde-chain-add-btn" data-vde-act="qr-scene-chain" data-bidx="${sc.bIdx}" data-sidx="${sc.sIdx}" title="加入连招托盘">+链</button>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+}
+
 function renderQuickTab(de) {
     const mq = de.microQueue || {};
     const previewParts = [];
@@ -1768,8 +2145,9 @@ function renderQuickTab(de) {
     const sendMode = de.uiState.quickSendMode === 'send' ? 'send' : 'fill';
     const writeMode = de.uiState.quickWriteMode === 'overwrite' ? 'overwrite' : 'append';
     const qSec = ['reply', 'cards', 'micro'].includes(de.uiState.quickSection) ? de.uiState.quickSection : 'reply';
-    const validCats = QUICK_CAT_RAIL.map(x => x.id);
-    const qCat = validCats.includes(de.uiState.quickCat) ? de.uiState.quickCat : 'toys';
+    const visibleRail = getVisibleQuickCatRail();
+    const validCats = visibleRail.map(x => x.id);
+    const qCat = validCats.includes(de.uiState.quickCat) ? de.uiState.quickCat : (validCats.includes('toys') ? 'toys' : validCats[0]);
 
     let bodyHtml = '';
     if (qSec === 'micro') {
@@ -1876,24 +2254,43 @@ function renderQuickTab(de) {
         }
     } else {
         let replyBody = '';
-        if (qCat === 'toys') {
-            replyBody = renderGroupCardsWithDrawer(VDE_FULL_QUICK_REPLIES.toyGroups, de.uiState.qrExpandedToy, 'toys');
+        if (qCat === 'hypno_crest') {
+            replyBody = renderHypnoCrestView(de);
+        } else if (qCat === 'weirdprops') {
+            replyBody = renderGroupCardsWithDrawer(VDE_FULL_QUICK_REPLIES.weirdPropGroups || [], de.uiState.qrExpandedToy, 'weirdprops');
+        } else if (qCat === 'toys') {
+            replyBody = renderGroupCardsWithDrawer(VDE_FULL_QUICK_REPLIES.toyGroups || [], de.uiState.qrExpandedToy, 'toys');
         } else if (qCat === 'extreme') {
-            replyBody = renderGroupCardsWithDrawer(VDE_FULL_QUICK_REPLIES.extremeGroups, de.uiState.qrExpandedToy, 'extreme');
+            replyBody = renderGroupCardsWithDrawer(VDE_FULL_QUICK_REPLIES.extremeGroups || [], de.uiState.qrExpandedToy, 'extreme');
+        } else if (qCat === 'v7scenes') {
+            replyBody = renderV7ScenesView();
         } else if (qCat === 'v7vault') {
             const v7q = String(de.uiState.v7Search || '').trim().toLowerCase();
-            const vols = (VDE_FULL_QUICK_REPLIES.v7TuningVolumes || [])
+            const allVols = VDE_FULL_QUICK_REPLIES.v7TuningVolumes || [];
+            const totalItemsCount = allVols.reduce((acc, v) => acc + (v.items?.length || 0), 0);
+            const vols = allVols
                 .map((v, gIdx) => ({
                     ...v,
                     gIdx,
-                    items: v7q ? v.items.filter(x => String(x).toLowerCase().includes(v7q) || String(v.group).toLowerCase().includes(v7q)) : v.items,
+                    items: v7q ? (v.items || []).filter(x => String(x).toLowerCase().includes(v7q) || String(v.group).toLowerCase().includes(v7q)) : (v.items || []),
                 }))
                 .filter(v => v.items.length > 0);
+            const pageSize = 24;
+            const totalPages = Math.max(1, Math.ceil(vols.length / pageSize));
+            const curPage = Math.max(1, Math.min(totalPages, Number(localUi.v7Page) || 1));
+            const pageVols = vols.slice((curPage - 1) * pageSize, curPage * pageSize);
             replyBody = `
                 <div class="vde-v7-box">
-                    <input type="search" class="vde-input-sm" data-vde-search="v7" value="${esc(de.uiState.v7Search || '')}" placeholder="搜 64 章调教题库关键词…" style="width:100%;" />
+                    <input type="search" class="vde-input-sm" data-vde-search="v7" value="${esc(de.uiState.v7Search || '')}" placeholder="搜 ${allVols.length} 章共 ${totalItemsCount.toLocaleString('en-US')} 条调教题库关键词…" style="width:100%;" />
+                    <div class="vde-wb-browser-head">
+                        <span>共 ${vols.length} 章匹配 · 第 ${curPage}/${totalPages} 页</span>
+                        <div class="vde-seg-group">
+                            <button type="button" class="vde-btn-xs" data-vde-act="v7-page" data-page="${Math.max(1, curPage - 1)}"${curPage <= 1 ? ' disabled' : ''}>上页</button>
+                            <button type="button" class="vde-btn-xs" data-vde-act="v7-page" data-page="${Math.min(totalPages, curPage + 1)}"${curPage >= totalPages ? ' disabled' : ''}>下页</button>
+                        </div>
+                    </div>
                     <div class="vde-v7-list">
-                        ${vols.slice(0, 32).map(v => {
+                        ${pageVols.length === 0 ? '<div class="vde-empty-box">未匹配到调教题库条目</div>' : pageVols.map(v => {
                             const isOpen = Boolean(v7q) || de.uiState.v7ExpandedGroup === v.group;
                             return `
                                 <div class="vde-v7-vol">
@@ -1903,7 +2300,7 @@ function renderQuickTab(de) {
                                     </button>
                                     ${isOpen ? `
                                         <div class="vde-v7-items">
-                                            ${v.items.slice(0, 40).map(itemStr => `
+                                            ${v.items.map(itemStr => `
                                                 <div class="vde-toy-var-row">
                                                     <button type="button" class="vde-toy-var-btn" data-vde-act="v7-pick" data-gidx="${v.gIdx}" data-val="${esc(itemStr)}">${esc(itemStr)}</button>
                                                     <button type="button" class="vde-chain-add-btn" data-vde-act="v7-chain-add" data-val="${esc(itemStr)}">+链</button>
@@ -1954,8 +2351,8 @@ function renderQuickTab(de) {
                     ${(catObj.items || []).map((item, idx) => `
                         <div class="vde-qr-card">
                             <button type="button" class="vde-qr-main" data-vde-act="qr-cat-item" data-cat="${esc(qCat)}" data-idx="${idx}" title="${esc(item.prompt)}">
-                                <span class="vde-qr-title">${esc(item.title || item.label)}</span>
-                                <span class="vde-qr-tag">${esc(badgeText)}</span>
+                                <span class="vde-qr-title">${esc(item.label)}</span>
+                                <span class="vde-qr-tag">${esc(item.group || item.title || badgeText)}</span>
                             </button>
                             <button type="button" class="vde-chain-add-btn" data-vde-act="qr-chain-add-cat" data-cat="${esc(qCat)}" data-idx="${idx}" title="加入连招托盘">+链</button>
                         </div>
@@ -1978,7 +2375,7 @@ function renderQuickTab(de) {
                     <span class="vde-mode-tip">点 +链 多步拼装</span>
                 </div>
                 <div class="vde-qr-cat-rail" role="tablist">
-                    ${QUICK_CAT_RAIL.map(c => `
+                    ${visibleRail.map(c => `
                         <button type="button" class="vde-qr-cat-pill${qCat === c.id ? ' is-on' : ''}" data-vde-act="set-quick-cat" data-val="${c.id}">${c.icon} ${esc(c.label)}</button>
                     `).join('')}
                 </div>
@@ -1996,6 +2393,173 @@ function renderQuickTab(de) {
                 <button type="button" class="vde-seg-btn${qSec === 'micro' ? ' is-on' : ''}" data-vde-act="set-quick-sec" data-val="micro">微操与穿搭${previewParts.length > 0 ? `(${previewParts.length})` : ''}</button>
             </div>
             ${bodyHtml}
+        </div>
+    `;
+}
+
+// ==================== Standalone Primary Page: 性癖 (#page-fetish — 3,074 1:1 Deterministic Fetish Encyclopedia) ====================
+
+export function renderStandaloneFetishHtml() {
+    const de = getDesireState();
+    const ui = de.uiState || {};
+    const fsState = DesireEngine.getFetishState();
+    const fetishEnabled = fsState.enabled !== false;
+    const masterOn = de.engineMasterEnabled !== false;
+    const pinnedList = DesireEngine.getPinnedFetishes();
+    const pinnedUids = pinnedList.map(p => Number(p.uid));
+    const lastHits = getLastFetishScanHits();
+    const hitUids = lastHits.map(h => Number(h.uid));
+
+    if (!isFetishEncyclopediaReady()) {
+        ensureFetishEncyclopediaLoaded().then((ok) => {
+            if (ok) DesireWorkspace.refreshAllMounted();
+        }).catch(() => {});
+        return `
+            <div class="vde-standalone-scroll">
+                <div class="vde-sec-card vde-skeleton-box">
+                    <div class="vde-sec-head">
+                        <span>性癖百科（3,074 条 · 1:1 非随机确定性）</span>
+                        <span class="vde-badge-sm">加载中</span>
+                    </div>
+                    <div class="vde-hint-line">正在加载内置性癖百科…</div>
+                </div>
+                <div class="vde-inline-toast" aria-live="polite"></div>
+            </div>
+        `;
+    }
+
+    const activeVol = String(ui.fetishVol || 'ALL').toUpperCase();
+    const activeFilter = ['all', 'pinned', 'hits'].includes(ui.fetishFilter) ? ui.fetishFilter : 'all';
+    const activeQuery = String(ui.fetishQuery || '');
+    const activePage = Math.max(1, Number(ui.fetishPage) || 1);
+    const expandedUid = Number(ui.fetishExpandedUid) || 0;
+
+    const res = queryFetishEntries({
+        keyword: activeQuery,
+        vol: activeFilter === 'all' ? activeVol : 'ALL',
+        filterMode: activeFilter,
+        pinnedUids,
+        hitUids,
+        de,
+        page: activePage,
+        pageSize: 30,
+    });
+    const vols = res.volumes || getFetishVolumes();
+    const selectedVolMeta = activeFilter === 'all' && activeVol !== 'ALL'
+        ? vols.find(v => v.code === activeVol)
+        : null;
+    const isProtectedVol = selectedVolMeta && ['O', 'W', 'X', 'Z'].includes(selectedVolMeta.code);
+    const volOn = selectedVolMeta
+        ? (Object.prototype.hasOwnProperty.call(fsState.volStates || {}, selectedVolMeta.code)
+            ? Boolean(fsState.volStates[selectedVolMeta.code])
+            : Boolean(selectedVolMeta.defaultOn))
+        : false;
+
+    return `
+        <div class="vde-standalone-scroll">
+            <div class="vde-sec-card vde-fetish-ctrl-card">
+                <div class="vde-fetish-top-row">
+                    <div class="vde-fetish-top-meta">
+                        <div class="vde-fetish-top-title">性癖百科（1:1 非随机）</div>
+                        <div class="vde-fetish-top-stats">已启用 ${res.enabledCount.toLocaleString('en-US')} / ${res.totalEntries.toLocaleString('en-US')} · 常驻 ${pinnedList.length}${!masterOn ? ' · 总开关已停用' : ''}</div>
+                    </div>
+                    <button type="button" class="vde-switch${fetishEnabled ? ' is-on' : ''}" data-vde-act="fetish-toggle-enabled" aria-pressed="${fetishEnabled ? 'true' : 'false'}" aria-label="启用性癖百科"></button>
+                </div>
+                <input type="search" class="vde-input-sm" data-vde-search="fetish" value="${esc(activeQuery)}" placeholder="搜 3,074 条性癖名 / 触发词 / 正文…" style="width:100%;" />
+                <div class="vde-chip-row">
+                    <button type="button" class="vde-btn-xs" data-vde-act="fetish-preset" data-val="default22">常规22卷默认开</button>
+                    <button type="button" class="vde-btn-xs" data-vde-act="fetish-preset" data-val="all26">全开26卷</button>
+                    <button type="button" class="vde-btn-xs" data-vde-act="fetish-preset" data-val="off">全关</button>
+                    <button type="button" class="vde-btn-xs is-accent" data-vde-act="fetish-export-wb">导出世界书</button>
+                </div>
+            </div>
+
+            ${pinnedList.length > 0 ? `
+                <div class="vde-fetish-pin-bar">
+                    <span class="vde-fetish-pin-lbl">📌 本局常驻 (${pinnedList.length})</span>
+                    <div class="vde-fetish-pin-chips">
+                        ${pinnedList.map(p => `
+                            <span class="vde-fetish-pin-pill">
+                                <span>${esc(p.title)}</span>
+                                <button type="button" data-vde-act="fetish-unpin" data-uid="${p.uid}" aria-label="取消常驻">×</button>
+                            </span>
+                        `).join('')}
+                    </div>
+                </div>
+            ` : ''}
+
+            <div class="vde-fetish-vol-strip" role="tablist">
+                <button type="button" class="vde-mini-chip${activeFilter === 'all' && activeVol === 'ALL' ? ' is-on' : ''}" data-vde-act="fetish-filter" data-val="all">全部 (${res.totalEntries})</button>
+                <button type="button" class="vde-mini-chip${activeFilter === 'pinned' ? ' is-on' : ''}" data-vde-act="fetish-filter" data-val="pinned">已钉常驻 (${pinnedList.length})</button>
+                <button type="button" class="vde-mini-chip${activeFilter === 'hits' ? ' is-on' : ''}" data-vde-act="fetish-filter" data-val="hits">本轮命中 (${hitUids.length})</button>
+                ${vols.map(v => `
+                    <button type="button" class="vde-mini-chip${activeFilter === 'all' && activeVol === v.code ? ' is-on' : ''}${['O', 'W', 'X', 'Z'].includes(v.code) ? ' is-guard' : ''}" data-vde-act="fetish-vol" data-val="${esc(v.code)}">${esc(v.code)} ${esc(v.name)}(${v.count})</button>
+                `).join('')}
+            </div>
+
+            ${selectedVolMeta ? `
+                <div class="vde-sec-card vde-fetish-vol-banner">
+                    <div class="vde-uid-main">
+                        <div class="vde-uid-title">${esc(selectedVolMeta.full || `${selectedVolMeta.code} · ${selectedVolMeta.name}`)} <span class="vde-badge-sm">${selectedVolMeta.count} 条</span>${isProtectedVol ? ' <span class="vde-badge-sm is-red">保护卷</span>' : ''}</div>
+                        <div class="vde-uid-desc">${isProtectedVol ? '默认关闭防串味，点击右侧开关即可整卷开启或关闭' : '整卷一键开启或关闭，单条手动开关优先于分卷开关'}</div>
+                    </div>
+                    <button type="button" class="vde-switch${volOn ? ' is-on' : ''}" data-vde-act="fetish-toggle-vol" data-vol="${esc(selectedVolMeta.code)}" aria-pressed="${volOn ? 'true' : 'false'}"></button>
+                </div>
+            ` : ''}
+
+            <div class="vde-fetish-list-head">
+                <span>匹配 ${res.total.toLocaleString('en-US')} 条 · 第 ${res.page} / ${res.totalPages} 页</span>
+                <div class="vde-seg-group">
+                    <button type="button" class="vde-btn-xs" data-vde-act="fetish-page" data-page="${Math.max(1, res.page - 1)}"${res.page <= 1 ? ' disabled' : ''}>上页</button>
+                    <button type="button" class="vde-btn-xs" data-vde-act="fetish-page" data-page="${Math.min(res.totalPages, res.page + 1)}"${res.page >= res.totalPages ? ' disabled' : ''}>下页</button>
+                </div>
+            </div>
+
+            <div class="vde-fetish-list">
+                ${res.items.length === 0 ? `
+                    <div class="vde-empty-box">
+                        <div>当前筛选下暂无匹配的性癖词条</div>
+                        <button type="button" class="vde-btn-xs is-accent" data-vde-act="fetish-clear-filter" style="margin-top:8px;">一键清空筛选</button>
+                    </div>
+                ` : res.items.map(it => {
+                    const isExp = expandedUid === it.uid;
+                    return `
+                        <div class="vde-fetish-row${it.enabled ? ' is-on' : ''}${it.pinned ? ' is-pinned' : ''}${isExp ? ' is-open' : ''}">
+                            <div class="vde-fetish-row-top">
+                                <div class="vde-fetish-main" data-vde-act="fetish-expand" data-uid="${it.uid}" role="button" tabindex="0">
+                                    <div class="vde-fetish-title-line">
+                                        <span class="vde-fetish-title">${esc(it.title)}</span>
+                                        <span class="vde-badge-sm">${esc(it.vol)}卷</span>
+                                        ${it.pinned ? '<span class="vde-badge-sm is-gold">常驻</span>' : ''}
+                                        ${it.hitThisTurn ? '<span class="vde-badge-sm is-cyan">命中</span>' : ''}
+                                        ${it.guard ? '<span class="vde-badge-sm is-red">保护</span>' : ''}
+                                    </div>
+                                    <div class="vde-fetish-summary">${esc(it.summary)}</div>
+                                </div>
+                                <div class="vde-fetish-ops">
+                                    <button type="button" class="vde-fetish-pin-btn${it.pinned ? ' is-on' : ''}" data-vde-act="fetish-pin" data-uid="${it.uid}">${it.pinned ? '📌已钉' : '📌钉选'}</button>
+                                    <button type="button" class="vde-switch${it.enabled ? ' is-on' : ''}" data-vde-act="fetish-toggle-uid" data-uid="${it.uid}" aria-pressed="${it.enabled ? 'true' : 'false'}" aria-label="${esc(it.title)}"></button>
+                                </div>
+                            </div>
+                            ${isExp ? `
+                                <div class="vde-fetish-reader">
+                                    <div class="vde-fetish-keys">触发词：${esc((it.keys || []).join(' / '))}${it.selective ? '（需色情语境或自闭环专名）' : '（直触）'}</div>
+                                    <div class="vde-fetish-body">${esc(it.content)}</div>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+
+            ${res.totalPages > 1 ? `
+                <div class="vde-fetish-pager-foot">
+                    <button type="button" class="vde-btn-xs" data-vde-act="fetish-page" data-page="${Math.max(1, res.page - 1)}"${res.page <= 1 ? ' disabled' : ''}>上一页</button>
+                    <span>第 ${res.page} / ${res.totalPages} 页</span>
+                    <button type="button" class="vde-btn-xs" data-vde-act="fetish-page" data-page="${Math.min(res.totalPages, res.page + 1)}"${res.page >= res.totalPages ? ' disabled' : ''}>下一页</button>
+                </div>
+            ` : ''}
+            <div class="vde-inline-toast" aria-live="polite"></div>
         </div>
     `;
 }
@@ -2454,6 +3018,9 @@ export function getDesireWorkspaceSignature() {
         dossier.evilWoman?.playerHp,
         dossier.stealthCuckold?.stage,
         dossier.stealthCuckold?.corruptGrade,
+        (de.pinnedFetishes || []).map(x => x.uid).join(','),
+        JSON.stringify(de.chatHypnoState || {}),
+        JSON.stringify(de.chatCrestState || {}),
         localUi.redLockPrompt ? localUi.redLockPrompt.title : '',
         localUi.addingCharOpen ? 1 : 0,
     ].join('|');
@@ -2463,6 +3030,7 @@ export function getDesireWorkspaceSignature() {
 
 export const DesireWorkspace = {
     panelContainer: null,
+    fetishContainer: null,
     achievementsContainer: null,
     worldbookContainer: null,
     onRefreshHost: null,
@@ -2495,24 +3063,37 @@ export const DesireWorkspace = {
         this.toastTimerMap.set(root, tid);
     },
 
-    preserveScrollAndRender(root, hostMode) {
+    preserveScrollAndRender(root, hostMode, { resetScroll = false } = {}) {
         if (!root) return;
         const scrollSel = hostMode === 'dock'
             ? '.vde-drawer-scroll'
-            : (hostMode === 'achievements' || hostMode === 'worldbook')
+            : (hostMode === 'achievements' || hostMode === 'worldbook' || hostMode === 'fetish')
                 ? '.vde-standalone-scroll'
                 : '.vde-canvas';
-        const prevScroll = root.querySelector?.(scrollSel)?.scrollTop || 0;
-        if (hostMode === 'achievements') {
+        const prevScroll = resetScroll ? 0 : (root.querySelector?.(scrollSel)?.scrollTop || 0);
+        const prevDetailsOpen = !resetScroll && typeof root.querySelectorAll === 'function'
+            ? Array.from(root.querySelectorAll('details')).map(d => Boolean(d.open))
+            : null;
+        if (hostMode === 'fetish') {
+            root.innerHTML = renderStandaloneFetishHtml();
+        } else if (hostMode === 'achievements') {
             root.innerHTML = renderStandaloneAchievementsHtml();
         } else if (hostMode === 'worldbook') {
             root.innerHTML = renderStandaloneWorldbookHtml();
         } else {
             root.innerHTML = renderDesireWorkspaceHtml(hostMode);
         }
+        if (prevDetailsOpen && prevDetailsOpen.length > 0 && typeof root.querySelectorAll === 'function') {
+            const nextDetails = Array.from(root.querySelectorAll('details'));
+            if (nextDetails.length === prevDetailsOpen.length) {
+                for (let i = 0; i < nextDetails.length; i++) {
+                    nextDetails[i].open = prevDetailsOpen[i];
+                }
+            }
+        }
         const nextScroller = root.querySelector?.(scrollSel);
-        if (nextScroller && prevScroll > 0) {
-            nextScroller.scrollTop = prevScroll;
+        if (nextScroller) {
+            nextScroller.scrollTop = resetScroll ? 0 : prevScroll;
         }
     },
 
@@ -2524,6 +3105,9 @@ export const DesireWorkspace = {
 
     refreshAllMounted() {
         this.refreshPanelIfMounted();
+        if (this.fetishContainer && this.fetishContainer.isConnected !== false) {
+            this.preserveScrollAndRender(this.fetishContainer, 'fetish');
+        }
         if (this.achievementsContainer && this.achievementsContainer.isConnected !== false) {
             this.preserveScrollAndRender(this.achievementsContainer, 'achievements');
         }
@@ -2547,6 +3131,17 @@ export const DesireWorkspace = {
             this.bindEvents(container, { hostMode: 'panel' });
         }
         this.preserveScrollAndRender(container, 'panel');
+    },
+
+    mountFetishPage(container) {
+        if (!container) return;
+        this.fetishContainer = container;
+        container.classList.add('vde-scope');
+        if (!container.dataset.vdeBound) {
+            container.dataset.vdeBound = '1';
+            this.bindEvents(container, { hostMode: 'fetish' });
+        }
+        this.preserveScrollAndRender(container, 'fetish');
     },
 
     mountAchievementsPage(container) {
@@ -2580,10 +3175,10 @@ export const DesireWorkspace = {
     },
 
     bindEvents(root, { hostMode = 'panel', showToast = null, dock = null } = {}) {
-        const rerenderBoth = ({ focusSelector = '' } = {}) => {
+        const rerenderBoth = ({ focusSelector = '', resetScroll = false } = {}) => {
             localUi.renderRev++;
             syncDesirePrompts();
-            this.preserveScrollAndRender(root, hostMode);
+            this.preserveScrollAndRender(root, hostMode, { resetScroll });
             if (focusSelector) {
                 const inp = root.querySelector?.(focusSelector);
                 if (inp && typeof inp.focus === 'function') {
@@ -2595,6 +3190,7 @@ export const DesireWorkspace = {
                 this.refreshAllMounted();
             } else {
                 if (hostMode !== 'panel') this.refreshPanelIfMounted();
+                if (hostMode !== 'fetish' && this.fetishContainer) this.preserveScrollAndRender(this.fetishContainer, 'fetish');
                 if (hostMode !== 'achievements' && this.achievementsContainer) this.preserveScrollAndRender(this.achievementsContainer, 'achievements');
                 if (hostMode !== 'worldbook' && this.worldbookContainer) this.preserveScrollAndRender(this.worldbookContainer, 'worldbook');
                 this.onRefreshHost?.();
@@ -2691,6 +3287,10 @@ export const DesireWorkspace = {
             if (t.classList?.contains('vde-dw-forge-name')) { localUi.dwForgeName = t.value; return; }
             if (t.classList?.contains('vde-dw-forge-target')) { localUi.dwForgeTarget = t.value; return; }
             if (t.classList?.contains('vde-dw-forge-effect')) { localUi.dwForgeEffect = t.value; return; }
+            if (t.classList?.contains('vde-hypno-target')) { localUi.hypnoTargetDraft = t.value; DesireEngine.setHypnoTarget(t.value); return; }
+            if (t.classList?.contains('vde-hypno-order')) { localUi.hypnoOrderDraft = t.value; return; }
+            if (t.classList?.contains('vde-hypno-rule-inp')) { localUi.hypnoRuleDraft = t.value; return; }
+            if (t.classList?.contains('vde-crest-target')) { localUi.crestTargetDraft = t.value; return; }
             if (t.dataset?.vdeField) {
                 const [objKey, propKey] = t.dataset.vdeField.split('.');
                 if (objKey === 'dedicatedApi' && propKey) {
@@ -2739,8 +3339,22 @@ export const DesireWorkspace = {
             }
             if (t.dataset?.vdeSearch === 'v7') {
                 de.uiState.v7Search = t.value;
+                localUi.v7Page = 1;
                 saveState();
                 rerenderBoth({ focusSelector: '[data-vde-search="v7"]' });
+                return;
+            }
+            if (t.dataset?.vdeSearch === 'qr-scenes') {
+                localUi.qrSceneQuery = t.value;
+                localUi.qrScenePage = 1;
+                rerenderBoth({ focusSelector: '[data-vde-search="qr-scenes"]' });
+                return;
+            }
+            if (t.dataset?.vdeSearch === 'fetish') {
+                de.uiState.fetishQuery = t.value;
+                de.uiState.fetishPage = 1;
+                saveState();
+                rerenderBoth({ focusSelector: '[data-vde-search="fetish"]' });
             }
         });
 
@@ -2783,7 +3397,7 @@ export const DesireWorkspace = {
                 else de.uiState.engineTab = nextTab;
                 localUi.editorOpen = false;
                 saveState();
-                rerenderBoth();
+                rerenderBoth({ resetScroll: true });
                 return;
             }
             if (act === 'expand-to-panel') {
@@ -2802,7 +3416,7 @@ export const DesireWorkspace = {
                 const tabKey = btn.dataset.tab || (hostMode === 'dock' ? de.uiState.drawerTab : de.uiState.engineTab);
                 de.uiState.engineLeft[tabKey] = btn.dataset.val;
                 saveState();
-                rerenderBoth();
+                rerenderBoth({ resetScroll: true });
                 return;
             }
             if (act === 'toggle-master') {
@@ -2928,12 +3542,12 @@ export const DesireWorkspace = {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.3.json';
+                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.5.json';
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 4000);
-                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.3.json', showToast);
+                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.5.json', showToast);
                 } catch (err) {
                     this.showLocalToast(root, `浏览器导出受限：${err?.message || '未知错误'}`, showToast);
                 }
@@ -3129,14 +3743,38 @@ export const DesireWorkspace = {
             }
             if (act === 'toggle-575') {
                 localUi.outfit575Open = !localUi.outfit575Open;
+                if (localUi.outfit575Open && !isFastIndexReady()) {
+                    ensureLocalScannerFullyReady().then(() => this.refreshAllMounted()).catch(() => {});
+                }
                 rerenderBoth();
                 return;
             }
-            if (act === 'pin-575') {
-                const hit = OUTFIT_MANAGER_575.find(o => o.id === btn.dataset.id);
-                if (hit) {
-                    DesireEngine.pinOuterOutfit({ title: hit.name, content: hit.description, source: 'outfit_575' });
-                    this.showLocalToast(root, `已钉选外穿：${hit.name}`, showToast);
+            if (act === 'pin-575' || act === 'pin-outfit-entry' || act === 'pin-acc-entry') {
+                const src = btn.dataset.src || 'outfit_575';
+                const idStr = String(btn.dataset.id || '');
+                let payload = null;
+                if (src === 'v12') {
+                    const uid = Number(idStr);
+                    const qRes = queryLocalLexiconEntries({ uidFilter: uid, uidStates: de.uidStates, localOverrides: de.localEntryOverrides, limit: 1 });
+                    const row = qRes.items?.[0];
+                    if (row) {
+                        const fullTxt = getLocalEntryContentSync(uid, de.localEntryOverrides) || row.contentPreview || '';
+                        payload = { id: `v12_${uid}`, uid, title: row.comment || `词条 #${uid}`, content: fullTxt, source: 'v12_worldbook' };
+                    }
+                } else {
+                    const hit = OUTFIT_MANAGER_575.find(o => String(o.id) === idStr);
+                    if (hit) {
+                        payload = { id: `outfit575_${hit.id}`, title: hit.name, content: hit.description || '', source: 'outfit_575' };
+                    }
+                }
+                if (payload) {
+                    if (act === 'pin-acc-entry') {
+                        DesireEngine.pinAccessoryItem(payload);
+                        this.showLocalToast(root, `已叠挂局部单品：${payload.title}`, showToast);
+                    } else {
+                        DesireEngine.pinOuterOutfit(payload);
+                        this.showLocalToast(root, `已钉选外穿：${payload.title}`, showToast);
+                    }
                     rerenderBoth();
                 }
                 return;
@@ -3515,8 +4153,10 @@ export const DesireWorkspace = {
             if (act === 'set-quick-cat') {
                 de.uiState.quickCat = btn.dataset.val;
                 de.uiState.qrExpandedToy = '';
+                localUi.v7Page = 1;
+                localUi.qrScenePage = 1;
                 saveState();
-                rerenderBoth();
+                rerenderBoth({ resetScroll: true });
                 return;
             }
             if (act === 'toggle-toy-group') {
@@ -3527,18 +4167,23 @@ export const DesireWorkspace = {
                 return;
             }
             if (act === 'qr-group-default' || act === 'qr-group-variant' || act === 'qr-chain-add') {
-                const list = btn.dataset.kind === 'extreme' ? VDE_FULL_QUICK_REPLIES.extremeGroups : VDE_FULL_QUICK_REPLIES.toyGroups;
+                const kind = btn.dataset.kind;
+                const list = kind === 'extreme'
+                    ? (VDE_FULL_QUICK_REPLIES.extremeGroups || [])
+                    : kind === 'weirdprops'
+                        ? (VDE_FULL_QUICK_REPLIES.weirdPropGroups || [])
+                        : (VDE_FULL_QUICK_REPLIES.toyGroups || []);
                 const grp = list.find(g => g.id === btn.dataset.gid);
                 if (!grp) return;
                 if (act === 'qr-group-default') {
-                    if (btn.dataset.kind !== 'extreme') bumpChatStatCounter('toysUsedCount', 1);
+                    if (kind !== 'extreme') bumpChatStatCounter('toysUsedCount', 1);
                     dispatchQuickPrompt(de, grp.short || grp.label, grp.defaultPrompt);
                 } else {
                     const v = grp.variants?.[Number(btn.dataset.idx)];
                     if (!v) return;
                     if (act === 'qr-chain-add') pushToChain(de, `${grp.short || grp.label}·${v.label}`, v.prompt);
                     else {
-                        if (btn.dataset.kind !== 'extreme') bumpChatStatCounter('toysUsedCount', 1);
+                        if (kind !== 'extreme') bumpChatStatCounter('toysUsedCount', 1);
                         dispatchQuickPrompt(de, `${grp.short || grp.label}·${v.label}`, v.prompt);
                     }
                 }
@@ -3548,8 +4193,9 @@ export const DesireWorkspace = {
                 const catObj = VDE_FULL_QUICK_REPLIES.categories?.[btn.dataset.cat];
                 const item = catObj?.items?.[Number(btn.dataset.idx)];
                 if (!item) return;
-                if (act === 'qr-chain-add-cat') pushToChain(de, item.title || item.label, item.prompt);
-                else dispatchQuickPrompt(de, item.title || item.label, item.prompt);
+                const displayLabel = item.label || item.title || '快捷动作';
+                if (act === 'qr-chain-add-cat') pushToChain(de, displayLabel, item.prompt);
+                else dispatchQuickPrompt(de, displayLabel, item.prompt);
                 return;
             }
             if (act === 'v7-toggle-vol') {
@@ -3558,12 +4204,277 @@ export const DesireWorkspace = {
                 rerenderBoth();
                 return;
             }
+            if (act === 'v7-page') {
+                localUi.v7Page = Math.max(1, Number(btn.dataset.page) || 1);
+                rerenderBoth();
+                return;
+            }
             if (act === 'v7-pick' || act === 'v7-chain-add') {
                 const val = String(btn.dataset.val || '').trim();
                 if (!val) return;
-                const prompt = `（参考调教指令【${val}】顺势展开细致刻画与呼吸张力）`;
+                const tpl = String(VDE_FULL_QUICK_REPLIES.v7PromptTemplate || '请根据设定自然切入并执行【{{item}}】。');
+                const prompt = tpl.replace(/\{\{item\}\}/g, val);
                 if (act === 'v7-chain-add') pushToChain(de, val.slice(0, 14), prompt);
                 else dispatchQuickPrompt(de, val.slice(0, 14), prompt);
+                return;
+            }
+            if (act === 'qr-scene-book') {
+                localUi.qrSceneBook = btn.dataset.val || '';
+                localUi.qrScenePage = 1;
+                rerenderBoth();
+                return;
+            }
+            if (act === 'qr-scene-page') {
+                localUi.qrScenePage = Math.max(1, Number(btn.dataset.page) || 1);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'qr-scene-clear') {
+                localUi.qrSceneBook = '';
+                localUi.qrSceneQuery = '';
+                localUi.qrScenePage = 1;
+                rerenderBoth();
+                return;
+            }
+            if (act === 'qr-scene-pick' || act === 'qr-scene-chain') {
+                const bIdx = Number(btn.dataset.bidx);
+                const sIdx = Number(btn.dataset.sidx);
+                const sc = qrScenesCache?.books?.[bIdx]?.scenes?.[sIdx];
+                if (!sc) return;
+                if (act === 'qr-scene-chain') pushToChain(de, String(sc.title || '剧情片段').slice(0, 14), sc.prompt);
+                else dispatchQuickPrompt(de, sc.title || '剧情片段', sc.prompt);
+                return;
+            }
+
+            // Hypnotism V2 & Lewd Crest V2 interactions
+            if (act === 'hypno-instant-body' || act === 'hypno-instant-climax') {
+                const hc = VDE_FULL_QUICK_REPLIES.hypnoCrest?.hypnotism || {};
+                const actId = act === 'hypno-instant-body' ? 'body_control' : 'forced_orgasm';
+                const spec = (hc.instantActions || []).find(a => a.id === actId);
+                if (!spec) return;
+                const targetInp = root.querySelector?.('.vde-hypno-target')?.value;
+                const target = String(targetInp || localUi.hypnoTargetDraft || DesireEngine.getChatHypnoState().target || de.activeCharName || getSTContext()?.name2 || '{{char}}').trim();
+                const orderInp = root.querySelector?.('.vde-hypno-order')?.value;
+                const order = String(orderInp || localUi.hypnoOrderDraft || spec.defaultOrder || '').trim();
+                const uName = getSTContext()?.name1 || '{{user}}';
+                const prompt = String(spec.promptTemplate || '')
+                    .replace(/\{\{target\}\}/g, target)
+                    .replace(/\{\{user\}\}/g, uName)
+                    .replace(/\{\{order\}\}/g, order);
+                DesireEngine.setHypnoTarget(target);
+                dispatchQuickPrompt(de, actId === 'body_control' ? '催眠·身体操纵' : '催眠·强制高潮', prompt);
+                return;
+            }
+            if (act === 'hypno-add-rule') {
+                const inp = root.querySelector?.('.vde-hypno-rule-inp');
+                const txt = String(inp?.value || localUi.hypnoRuleDraft || '').trim();
+                const res = DesireEngine.addCommonSenseRule(txt);
+                if (res.ok) localUi.hypnoRuleDraft = '';
+                this.showLocalToast(root, res.ok ? '已添加跨轮常识篡改规则' : (res.error || '请输入常识规则'), showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'hypno-add-tpl') {
+                const templates = VDE_FULL_QUICK_REPLIES.hypnoCrest?.hypnotism?.commonSenseTemplates || [];
+                const tpl = templates[Number(btn.dataset.idx)];
+                if (tpl) {
+                    DesireEngine.addCommonSenseRule(tpl);
+                    this.showLocalToast(root, '已挂入快捷常识篡改模板', showToast);
+                    rerenderBoth();
+                }
+                return;
+            }
+            if (act === 'hypno-rm-rule') {
+                DesireEngine.removeCommonSenseRule(Number(btn.dataset.idx));
+                rerenderBoth();
+                return;
+            }
+            if (act === 'hypno-toggle-constrained') {
+                const target = String(root.querySelector?.('.vde-hypno-target')?.value || localUi.hypnoTargetDraft || '').trim();
+                if (target) DesireEngine.setHypnoTarget(target);
+                const res = DesireEngine.toggleConstrainedMode();
+                this.showLocalToast(root, res.enabled ? '禁锢模式已开启（跨轮持续生效）' : '禁锢模式已关闭', showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'hypno-toggle-doll') {
+                const target = String(root.querySelector?.('.vde-hypno-target')?.value || localUi.hypnoTargetDraft || '').trim();
+                if (target) DesireEngine.setHypnoTarget(target);
+                const res = DesireEngine.toggleDollMode();
+                if (!res.enabled && res.amnesiaPrompt) {
+                    writeTextToChatInput(res.amnesiaPrompt, { sendMode: 'fill', writeMode: 'append' });
+                    this.showLocalToast(root, '洋娃娃模式已关闭，失忆留余韵解除指令已填入并挂入下轮', showToast);
+                } else {
+                    this.showLocalToast(root, res.enabled ? '洋娃娃模式已开启（跨轮持续生效）' : '洋娃娃模式已关闭', showToast);
+                }
+                rerenderBoth();
+                return;
+            }
+            if (act === 'hypno-reset') {
+                DesireEngine.resetHypnoState();
+                localUi.hypnoOrderDraft = '';
+                localUi.hypnoRuleDraft = '';
+                this.showLocalToast(root, '当前聊天的催眠状态已全部重置', showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'crest-imprint') {
+                const target = String(root.querySelector?.('.vde-crest-target')?.value || localUi.crestTargetDraft || de.activeCharName || getSTContext()?.name2 || '').trim();
+                DesireEngine.imprintLewdCrest(target);
+                this.showLocalToast(root, `已烙印快感引爆淫纹（目标：${target || '当前角色'}）`, showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'crest-adjust') {
+                const delta = Number(btn.dataset.delta || 15);
+                const st = DesireEngine.adjustLewdCrestPleasure(delta);
+                this.showLocalToast(root, `淫纹快感蓄积已更新至 ${st.pleasure}`, showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'crest-detonate') {
+                const res = DesireEngine.detonateLewdCrest();
+                dispatchQuickPrompt(de, `引爆淫纹·${res.tier?.label || ''}`, res.prompt);
+                this.showLocalToast(root, `已触发${res.tier?.label || '引爆'}（累计 ${res.pleasure}），淫纹已归零`, showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'crest-reset') {
+                DesireEngine.resetLewdCrest();
+                this.showLocalToast(root, '当前聊天的淫纹状态已清除', showToast);
+                rerenderBoth();
+                return;
+            }
+
+            // Fetish Encyclopedia standalone page interactions (#page-fetish)
+            if (act === 'fetish-toggle-enabled') {
+                const on = DesireEngine.setFetishEnabled(DesireEngine.getFetishState().enabled === false);
+                this.showLocalToast(root, on ? '3,074 条性癖百科已启用' : '性癖百科已暂停注入', showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'fetish-preset') {
+                const mode = btn.dataset.val || 'default22';
+                const st = DesireEngine.applyFetishPreset(mode);
+                const msg = mode === 'all26'
+                    ? `已开启全部 26 卷（启用 ${st.enabledCount} 条）`
+                    : mode === 'off'
+                        ? '已关闭全部性癖百科词条'
+                        : `已恢复常规 22 卷默认开启（启用 ${st.enabledCount} 条）`;
+                this.showLocalToast(root, msg, showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'fetish-export-wb') {
+                this.showLocalToast(root, '正在导出性癖百科标准世界书…', showToast);
+                const obj = await DesireEngine.exportCleanedFetishWorldbook();
+                if (!obj) {
+                    this.showLocalToast(root, '导出失败：性癖百科尚未加载完成', showToast);
+                    return;
+                }
+                try {
+                    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = '梵妮莎性癖百科_3074条_v1.4.5.json';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 4000);
+                    this.showLocalToast(root, '已触发下载：梵妮莎性癖百科_3074条_v1.4.5.json', showToast);
+                } catch (err) {
+                    this.showLocalToast(root, `导出受限：${err?.message || '未知错误'}`, showToast);
+                }
+                return;
+            }
+            if (act === 'fetish-filter') {
+                de.uiState.fetishFilter = btn.dataset.val || 'all';
+                if (de.uiState.fetishFilter === 'all') de.uiState.fetishVol = 'ALL';
+                de.uiState.fetishPage = 1;
+                saveState();
+                rerenderBoth({ resetScroll: true });
+                return;
+            }
+            if (act === 'fetish-vol') {
+                de.uiState.fetishFilter = 'all';
+                de.uiState.fetishVol = String(btn.dataset.val || 'ALL').toUpperCase();
+                de.uiState.fetishPage = 1;
+                saveState();
+                rerenderBoth({ resetScroll: true });
+                return;
+            }
+            if (act === 'fetish-toggle-vol') {
+                const code = String(btn.dataset.vol || '').toUpperCase();
+                if (code) {
+                    const fs = DesireEngine.getFetishState();
+                    const vols = getFetishVolumes();
+                    const meta = vols.find(v => v.code === code);
+                    const cur = Object.prototype.hasOwnProperty.call(fs.volStates || {}, code)
+                        ? Boolean(fs.volStates[code])
+                        : Boolean(meta?.defaultOn);
+                    const next = DesireEngine.setFetishVolState(code, !cur);
+                    this.showLocalToast(root, `${code} 卷已整卷${next ? '开启' : '关闭'}`, showToast);
+                    rerenderBoth();
+                }
+                return;
+            }
+            if (act === 'fetish-page') {
+                de.uiState.fetishPage = Math.max(1, Number(btn.dataset.page) || 1);
+                saveState();
+                rerenderBoth({ resetScroll: true });
+                return;
+            }
+            if (act === 'fetish-expand') {
+                const uid = Number(btn.dataset.uid) || 0;
+                de.uiState.fetishExpandedUid = Number(de.uiState.fetishExpandedUid) === uid ? 0 : uid;
+                saveState();
+                rerenderBoth();
+                return;
+            }
+            if (act === 'fetish-pin') {
+                const uid = Number(btn.dataset.uid);
+                const pinned = DesireEngine.getPinnedFetishes();
+                const exists = pinned.some(p => Number(p.uid) === uid);
+                if (exists) {
+                    DesireEngine.unpinFetish(uid);
+                    this.showLocalToast(root, '已取消本局常驻钉选', showToast);
+                } else {
+                    const entry = getFetishEntryByUid(uid);
+                    DesireEngine.pinFetish({ uid, title: entry?.title || `#${uid}`, vol: entry?.vol || '' });
+                    this.showLocalToast(root, `已钉选本局常驻：${entry?.title || `#${uid}`}`, showToast);
+                }
+                rerenderBoth();
+                return;
+            }
+            if (act === 'fetish-unpin') {
+                DesireEngine.unpinFetish(Number(btn.dataset.uid));
+                this.showLocalToast(root, '已移除常驻性癖', showToast);
+                rerenderBoth();
+                return;
+            }
+            if (act === 'fetish-toggle-uid') {
+                const uid = Number(btn.dataset.uid);
+                const entry = getFetishEntryByUid(uid);
+                if (entry) {
+                    const fs = DesireEngine.getFetishState();
+                    const cur = Object.prototype.hasOwnProperty.call(fs.uidStates || {}, String(uid))
+                        ? Boolean(fs.uidStates[String(uid)])
+                        : (Object.prototype.hasOwnProperty.call(fs.volStates || {}, entry.vol)
+                            ? Boolean(fs.volStates[entry.vol])
+                            : Boolean(entry.defaultOn));
+                    DesireEngine.setFetishUidState(uid, !cur);
+                    rerenderBoth();
+                }
+                return;
+            }
+            if (act === 'fetish-clear-filter') {
+                de.uiState.fetishFilter = 'all';
+                de.uiState.fetishVol = 'ALL';
+                de.uiState.fetishQuery = '';
+                de.uiState.fetishPage = 1;
+                saveState();
+                rerenderBoth({ resetScroll: true });
                 return;
             }
             if (act === 'qr-chain-joiner') {

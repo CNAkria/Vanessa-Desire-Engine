@@ -12,7 +12,13 @@ const STANDARD_HTML_TAGS = new Set([
     'samp', 'script', 'section', 'select', 'small', 'source', 'span', 'strong', 'style', 'sub',
     'summary', 'sup', 'svg', 'table', 'tbody', 'td', 'textarea', 'tfoot', 'th', 'thead', 'time', 'tr',
     'u', 'ul', 'var', 'video', 'wbr', 'content', 'hidden', 'thinking', 'think', 'thought', 'talk',
-    'sumup', 'pose', 'status', 'system', 'details', 'summary', 'choices', '行动选项',
+    'sumup', 'pose', 'status', 'system', 'choices', '行动选项',
+    // Common custom XML / prompt / metadata wrapper tags that must NOT be misclassified as legacy SGB1 role tags
+    'quote', 'note', 'notes', 'meta', 'scene', 'prompt', 'request', 'response', 'memory', 'context',
+    'instruction', 'instructions', 'rule', 'rules', 'world', 'state', 'info', 'log', 'debug', 'trace',
+    'card', 'item', 'entry', 'output', 'text', 'body', 'title', 'description', 'example', 'comment',
+    'tag', 'json', 'xml', 'html', 'markdown', 'memo', 'diary', 'letter', 'whisper', 'message', 'mail',
+    'phone', 'chat', 'panel', 'box', 'alert', 'warning', 'tip', 'hint', 'narrative', 'story', 'draft',
 ]);
 
 function extractTavernHelperScripts(thExt) {
@@ -104,10 +110,19 @@ function rawMessageHasLegacyDirectMarkup(rawMes) {
     const roleTagRe = /<([^\s<>/"'`=]{1,18})>([\s\S]*?)<\/\1>/g;
     let m;
     while ((m = roleTagRe.exec(rawMes)) !== null) {
-        const tag = String(m[1] || '').trim().toLowerCase();
+        const rawTag = String(m[1] || '').trim();
+        const tag = rawTag.toLowerCase();
         const inner = String(m[2] || '').trim();
         if (!tag || STANDARD_HTML_TAGS.has(tag)) continue;
-        if (/^[“"「『]/.test(inner) || tag.endsWith('心声')) {
+        // Skip technical snake_case / kebab-case / plugin-namespaced XML tags (never legacy SGB1 role tags)
+        if (/^(?:vde_|sigea_|nsfw_|vanessa_|acu_|st_)/.test(tag) || /[_-]/.test(rawTag) || /^\d+$/.test(tag)) continue;
+        // Require either CJK role name or PascalCase character tag with dialogue quotes / 心声 suffix
+        const isCjkTag = /[\u4e00-\u9fff]/.test(rawTag);
+        const isPascalCharTag = /^[A-Z][a-z]{2,15}$/.test(rawTag);
+        if (tag.endsWith('心声') && isCjkTag) {
+            return true;
+        }
+        if ((isCjkTag || isPascalCharTag) && /^[“"「『]/.test(inner)) {
             return true;
         }
     }

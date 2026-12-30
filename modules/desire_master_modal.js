@@ -11,6 +11,7 @@ import {
     renderDesireWorkspaceHtml,
     renderStandaloneWorldbookHtml,
     renderStandaloneAchievementsHtml,
+    renderStandaloneFetishHtml,
 } from './desire_workspace_ui.js';
 
 export const VDE_MASTER_MODAL_ID = 'vde-master-modal';
@@ -48,15 +49,17 @@ export const DesireMasterModal = {
         }
         this.isOpen = true;
 
-        if (mapped === 'worldbook' || mapped === 'achievements') {
+        if (mapped === 'worldbook' || mapped === 'achievements' || mapped === 'fetish') {
             if (typeof this.onOpenPrimaryTab === 'function') {
                 this.onOpenPrimaryTab(mapped);
             } else if (typeof this.onOpenPanelTab === 'function') {
                 this.onOpenPanelTab(mapped);
             }
-            detectAndBindDesireWorldbook({ forceRefresh: false }).then(() => {
-                DesireWorkspace.refreshAllMounted();
-            }).catch(() => {});
+            if (de.engineMasterEnabled !== false && de.worldbookEngineMode === 'native_worldbook') {
+                detectAndBindDesireWorldbook({ forceRefresh: false }).then(() => {
+                    DesireWorkspace.refreshAllMounted();
+                }).catch(() => {});
+            }
             return;
         }
 
@@ -70,9 +73,11 @@ export const DesireMasterModal = {
             const page = document.getElementById('page-desire');
             if (page) DesireWorkspace.mountPanel(page, { subTab: mapped });
         }
-        detectAndBindDesireWorldbook({ forceRefresh: false }).then(() => {
-            DesireWorkspace.refreshAllMounted();
-        }).catch(() => {});
+        if (de.engineMasterEnabled !== false && de.worldbookEngineMode === 'native_worldbook') {
+            detectAndBindDesireWorldbook({ forceRefresh: false }).then(() => {
+                DesireWorkspace.refreshAllMounted();
+            }).catch(() => {});
+        }
     },
 
     close() {
@@ -100,6 +105,9 @@ export const DesireMasterModal = {
         }
         if (mapped === 'achievements') {
             return renderStandaloneAchievementsHtml();
+        }
+        if (mapped === 'fetish') {
+            return renderStandaloneFetishHtml();
         }
         if (mapped) {
             getDesireState().uiState.engineTab = mapped;

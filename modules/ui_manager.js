@@ -188,6 +188,7 @@ export const UIManager = {
     _customAvatarDraft: '',
     _busyChannels: new Set(),
     _fastChannelStatusHandler: null,
+    _desireChangeUnsub: null,
 
     async init() {
         if (typeof document === 'undefined') return;
@@ -203,6 +204,13 @@ export const UIManager = {
             };
             FastChannel.statusListeners.add(this._fastChannelStatusHandler);
         }
+        if (!this._desireChangeUnsub && typeof DesireEngine.onChange === 'function') {
+            this._desireChangeUnsub = DesireEngine.onChange((reason) => {
+                if (reason === 'master_toggle' || reason === 'preset') {
+                    this.syncDrawerSummaryPill();
+                }
+            });
+        }
         this.setChannelBusy('fast_channel', FastChannel.inFlightKeys.size > 0);
         this.updateUI();
         await this.refreshWorldbookStatus();
@@ -211,9 +219,14 @@ export const UIManager = {
     destroy() {
         if (typeof document === 'undefined') return;
         this.dismissActiveBubble?.();
+        document.body?.classList?.remove('vde-panel-open');
         if (this._fastChannelStatusHandler) {
             FastChannel.statusListeners.delete(this._fastChannelStatusHandler);
             this._fastChannelStatusHandler = null;
+        }
+        if (typeof this._desireChangeUnsub === 'function') {
+            try { this._desireChangeUnsub(); } catch { /* ignore */ }
+            this._desireChangeUnsub = null;
         }
         this._busyChannels.clear();
         clearTopStatusSlot('fast_channel');
@@ -505,6 +518,7 @@ export const UIManager = {
             }
             const exEl = node.querySelector('#sw-st-fc-extra');
             if (exEl) userState.fastChannelExtraPrompt = exEl.value;
+            FastChannel.resetErrorFuse?.();
             saveState();
             this.syncModalFastChannelValues();
         };
@@ -1072,6 +1086,7 @@ export const UIManager = {
             <div class="scan-line-bg"></div>
             <div class="lilith-tabs" style="${userState.isInnerWorld ? 'display:none;' : ''}">
                 <div class="lilith-tab vde-primary-tab active" data-target="desire">欲望</div>
+                <div class="lilith-tab" data-target="fetish">性癖</div>
                 <div class="lilith-tab" data-target="achievements">成就</div>
                 <div class="lilith-tab" data-target="gacha">抽卡</div>
                 <div class="lilith-tab" data-target="worldbook">词库</div>
@@ -1086,6 +1101,7 @@ export const UIManager = {
             </div>
             <div class="lilith-content-area" style="${userState.isInnerWorld ? 'display:none;' : ''}">
                 <div id="page-desire" class="lilith-page vde-scope active"></div>
+                <div id="page-fetish" class="lilith-page vde-scope"></div>
                 <div id="page-achievements" class="lilith-page vde-scope"></div>
                 <div id="page-worldbook" class="lilith-page vde-scope"></div>
                 <div id="page-chat" class="lilith-page">
@@ -1525,6 +1541,7 @@ export const UIManager = {
                         <button type="button" class="sw-fc-effort-btn ${fcEffort === 'low' ? 'is-active' : ''}" data-fc-effort="low">低</button>
                         <button type="button" class="sw-fc-effort-btn ${fcEffort === 'medium' ? 'is-active' : ''}" data-fc-effort="medium">中</button>
                         <button type="button" class="sw-fc-effort-btn ${fcEffort === 'high' ? 'is-active' : ''}" data-fc-effort="high">高</button>
+                        <button type="button" class="sw-fc-effort-btn ${fcEffort === 'xhigh' ? 'is-active' : ''}" data-fc-effort="xhigh">极高</button>
                     </div>
                 </div>
                 <div class="sw-row" style="margin-bottom:6px;">
@@ -2755,6 +2772,7 @@ export const UIManager = {
             const target = $id(`page-${tabTarget}`);
             if (target) { target.classList.add('active'); target.scrollTop = 0; }
             if (tabTarget === 'desire' && target) DesireWorkspace.mountPanel(target);
+            if (tabTarget === 'fetish' && target) DesireWorkspace.mountFetishPage(target);
             if (tabTarget === 'achievements' && target) DesireWorkspace.mountAchievementsPage(target);
             if (tabTarget === 'worldbook' && target) DesireWorkspace.mountWorldbookPage(target);
             if (tabTarget === 'gacha') { this.renderInventory(); this.renderExpandedGachaPool(); }
@@ -2951,6 +2969,7 @@ export const UIManager = {
         if (!p.classList.contains('active')) {
             p.classList.remove('lilith-panel-centered');
             $id(backdropId)?.classList.remove('active');
+            document.body?.classList?.add('vde-panel-open');
             p.style.display = 'flex';
             setTimeout(() => p.classList.add('active'), 10);
             this.updateUI();
@@ -2972,6 +2991,7 @@ export const UIManager = {
         if (!p) return;
         p.classList.add('lilith-panel-centered');
         $id(backdropId)?.classList.add('active');
+        document.body?.classList?.add('vde-panel-open');
         p.style.display = 'flex';
         setTimeout(() => p.classList.add('active'), 10);
         this.updateViewportMetrics();
@@ -2992,6 +3012,10 @@ export const UIManager = {
             this.openPrimaryTab('worldbook');
             return;
         }
+        if (subTab === 'fetish') {
+            this.openPrimaryTab('fetish');
+            return;
+        }
         if (subTab === 'achievements') {
             this.openPrimaryTab('achievements');
             return;
@@ -3010,6 +3034,7 @@ export const UIManager = {
         if (b && b.dataset.anchorState === 'panel') b.remove();
         p.classList.remove('active');
         $id(backdropId)?.classList.remove('active');
+        document.body?.classList?.remove('vde-panel-open');
         setTimeout(() => {
             if (!p.classList.contains('active')) {
                 p.style.display = 'none';
@@ -3343,6 +3368,7 @@ export const UIManager = {
         };
         const persistDedicatedFcApi = () => {
             userState.fastChannelApiConfig = readDedicatedFcApi();
+            FastChannel.resetErrorFuse?.();
             saveState();
             this.syncSettingsDrawerValues();
         };
@@ -3351,6 +3377,7 @@ export const UIManager = {
             btn.addEventListener('click', () => {
                 const mode = btn.dataset.fcMode === 'dedicated' ? 'dedicated' : 'preset';
                 userState.fastChannelApiMode = mode;
+                FastChannel.resetErrorFuse?.();
                 saveState();
                 $id('cfg-fc-mode-seg')?.querySelectorAll('[data-fc-mode]').forEach(b => {
                     b.classList.toggle('is-active', b.dataset.fcMode === mode);
@@ -3365,6 +3392,7 @@ export const UIManager = {
 
         on('cfg-fast-preset', 'change', (e) => {
             userState.fastChannelPresetName = e.target.value || '';
+            FastChannel.resetErrorFuse?.();
             saveState();
             this.syncSettingsDrawerValues();
         });
@@ -4542,7 +4570,7 @@ export const UIManager = {
         const ver = UpdateManager.localVersion || EXTENSION_VERSION;
         const isBusy = this._busyChannels.size > 0;
         const de = getDesireState();
-        const isDesireOn = de?.enabled !== false;
+        const isDesireOn = de?.enabled !== false && de?.engineMasterEnabled !== false;
         pill.classList.toggle('is-busy', isBusy);
         pill.classList.toggle('is-paused', !isBusy && !isDesireOn);
         if (isBusy) {

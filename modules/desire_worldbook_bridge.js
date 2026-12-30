@@ -9,16 +9,19 @@ import {
     SYSTEM_SUITES_14,
 } from './desire_data/v10_4_registry.js';
 import {
+    NON_BG_DEFAULT_OFF_UIDS,
     getLocalEntryContentSync,
     getFastIndexEntryMeta,
     isFastIndexReady,
     isContentStoreReady,
     setLocalEntryContentCache,
+    updateLocalIndexEntryMeta,
+    ensureLocalScannerFullyReady,
     queryLocalLexiconEntries,
 } from './desire_local_scanner.js';
 
 export const BUILTIN_WORLDBOOK_NAME = V10_4_META.builtinBookName || '梵妮莎的欲望引擎_内置主世界书';
-export const BUILTIN_VERSION_TAG = '1.4.3';
+export const BUILTIN_VERSION_TAG = '1.4.5';
 export const BUILTIN_MIN_ENTRIES = 22500;
 const BUILTIN_FALLBACK_GZ_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 
@@ -363,10 +366,15 @@ export async function ensureBuiltinWorldbookProvisioned({ force = false } = {}) 
         try {
             const gzUrl = resolveBuiltinAssetGzUrl();
             const resp = await fetch(gzUrl, { cache: 'no-store' });
-            if (resp && resp.ok && (resp.body || typeof resp.arrayBuffer === 'function')) {
-                const bodyStream = resp.body || new Response(await resp.arrayBuffer()).body;
-                const decompressed = bodyStream.pipeThrough(new DecompressionStream('gzip'));
-                const rawText = await new Response(decompressed).text();
+            if (resp && resp.ok && typeof resp.arrayBuffer === 'function') {
+                const u8 = new Uint8Array(await resp.arrayBuffer());
+                let rawText;
+                if (u8.length >= 2 && !(u8[0] === 0x1f && u8[1] === 0x8b)) {
+                    rawText = new TextDecoder('utf-8').decode(u8);
+                } else {
+                    const decompressed = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
+                    rawText = await new Response(decompressed).text();
+                }
                 const parsed = JSON.parse(rawText);
                 if (parsed && typeof parsed === 'object' && parsed.entries && typeof parsed.entries === 'object') {
                     // 1. Preserve existing user custom disable flags in 0..13795 (cleaning collided 12800..14500 on legacy <15500 upgrade)
@@ -905,9 +913,15 @@ export async function pullEnabledStatesFromWorldbook(bookName = '', { force = fa
     let syncedCount = 0;
     if (uidStates && typeof uidStates === 'object') {
         for (const uidStr of Object.keys(uidStates)) {
-            const found = findRawEntryRecord(data.entries, Number(uidStr));
+            const uidNum = Number(uidStr);
+            const found = findRawEntryRecord(data.entries, uidNum);
             if (found && found.entry) {
-                uidStates[uidStr] = !Boolean(found.entry.disable);
+                const hostEnabled = !Boolean(found.entry.disable);
+                // Anti-revival guard: NEVER allow host worldbook pull to silently turn ON red-lock / non-BG gates
+                if (NON_BG_DEFAULT_OFF_UIDS.has(uidNum) && hostEnabled && uidStates[uidStr] !== true) {
+                    continue;
+                }
+                uidStates[uidStr] = hostEnabled;
                 syncedCount++;
             }
         }
@@ -1124,7 +1138,7 @@ export async function readEntryByUid(uid, bookName = '') {
                 : !meta.defaultDisable;
             return {
                 bookName: BUILTIN_WORLDBOOK_NAME,
-                offlineBuiltin: false,
+                offlineBuiltin: Boolean(offlineBuiltinMode || !verifiedBookLoaded),
                 localFast: true,
                 recordKey: String(meta.uid),
                 entry: {
@@ -1199,6 +1213,11 @@ export async function updateEntryByUid(uid, patch = {}, bookName = '') {
             if (patch.disable !== undefined && de.uidStates) {
                 de.uidStates[key] = !Boolean(patch.disable);
             }
+            updateLocalIndexEntryMeta(meta.uid, {
+                comment: patch.comment !== undefined ? cur.comment : undefined,
+                key: patch.key !== undefined ? cur.key : undefined,
+                content: patch.content !== undefined ? cur.content : undefined,
+            });
             de.localEntryOverrides[key] = cur;
             saveState();
             const txt = getLocalEntryContentSync(meta.uid, de.localEntryOverrides) || '';
@@ -1385,7 +1404,13 @@ export async function listDesireWorldbookEntries({
     allowOfflineFallback = true,
 } = {}) {
     const de = userState.desireEngine || {};
-    if (de.worldbookEngineMode !== 'native_worldbook' && isFastIndexReady() && !bookName && !l2Token && !l1Token) {
+    const hasLinkedCustomHostBook = Boolean(bookName)
+        || (verifiedBookLoaded && Boolean(detectedBookName) && detectedBookName !== BUILTIN_WORLDBOOK_NAME);
+    const wantLocalFast = !hasLinkedCustomHostBook && (de.worldbookEngineMode !== 'native_worldbook' || !verifiedBookLoaded);
+    if (wantLocalFast && !isFastIndexReady()) {
+        await ensureLocalScannerFullyReady().catch(() => false);
+    }
+    if (wantLocalFast && isFastIndexReady()) {
         const targetSuite = String(suiteId || '').trim();
         const suiteUidSet = targetSuite && SYSTEM_SUITES_14[targetSuite]
             ? new Set((SYSTEM_SUITES_14[targetSuite].allUids || []).map(Number))
@@ -1393,20 +1418,21 @@ export async function listDesireWorldbookEntries({
         const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 25));
         const rawRes = queryLocalLexiconEntries({
             keyword: query,
+            l1Token,
+            l2Token,
+            suiteUids: suiteUidSet,
             uidStates: de.uidStates || {},
             localOverrides: de.localEntryOverrides || {},
-            limit: 20000,
+            limit: 0,
             offset: 0,
         });
-        const filtered = suiteUidSet
-            ? rawRes.items.filter(it => suiteUidSet.has(it.uid))
-            : rawRes.items;
+        const filtered = rawRes.items;
         const pageCount = Math.max(1, Math.ceil(filtered.length / safePageSize));
         const safePage = Math.max(1, Math.min(pageCount, Number(page) || 1));
         const start = (safePage - 1) * safePageSize;
         return {
             ok: true,
-            offlineBuiltin: false,
+            offlineBuiltin: Boolean(offlineBuiltinMode || !verifiedBookLoaded),
             localFast: true,
             bookName: BUILTIN_WORLDBOOK_NAME,
             total: filtered.length,
@@ -1421,9 +1447,9 @@ export async function listDesireWorldbookEntries({
                 constant: it.constant,
                 group: it.group,
                 groupLabel: it.groupLabel,
-                position: 4,
-                depth: 3,
-                order: 100,
+                position: it.position ?? 4,
+                depth: it.depth ?? 3,
+                order: it.order ?? 100,
                 contentPreview: it.contentPreview.slice(0, 140),
                 contentLength: it.charLen,
             })),

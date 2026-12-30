@@ -60,6 +60,14 @@ import {
 } from './comment_renderer.js';
 import { InnerWorldManager } from './inner_world_manager.js';
 import { setTopStatusSlot, clearTopStatusSlot } from './top_status_bus.js';
+import {
+    enqueueProxyRequest,
+    normalizeModelAndEffort,
+    buildNativeThinkingConfig,
+    extractUpstreamHttpError,
+    isCorsOrNetworkFetchError,
+    tryTavernBackendFallback,
+} from './local_proxy_adapter.js';
 
 export class SoftRefusalError extends Error {
     constructor(message = '伴生通道触发上游安全过滤，已自动拦截废稿未写入聊天') {
@@ -248,6 +256,7 @@ export const assistantManager = {
     isIdleTriggered: false,
     activityAbortController: null,
     floorInFlight: new Set(),
+    activeControllers: new Set(),
     replyInFlightCount: 0,
     autoEvaluatedSwipes: new Set(),
     dynamicPoolInFlight: false,
@@ -256,6 +265,14 @@ export const assistantManager = {
     apiFuseTripped: false,
     lastApiErrorText: '',
     chatSwitchCortexTimer: null,
+
+    cancelAllInFlight() {
+        for (const ctrl of this.activeControllers) {
+            try { ctrl.abort(); } catch { /* ignore */ }
+        }
+        this.activeControllers.clear();
+        clearTopStatusSlot('cortex_comment');
+    },
 
     syncTopStatusPopup() {
         const hasComment = (this.floorInFlight && this.floorInFlight.size > 0) || Number(this.replyInFlightCount || 0) > 0;
@@ -272,6 +289,8 @@ export const assistantManager = {
             mediumText: '生成吐槽和皮层',
             compactText: '生成吐槽和皮层',
             badge,
+            timeoutMs: 95000,
+            onCancel: () => this.cancelAllInFlight(),
         });
     },
 
@@ -440,39 +459,46 @@ export const assistantManager = {
         return true;
     },
 
-    // --- Send text into SillyTavern input box or execute slash command ---
+    // --- Send text into SillyTavern input box or execute slash command (pipe-safe, never truncates `|` in gacha/blindbox text) ---
     sendToSillyTavern(text, autoSend = false) {
         if (!text) return;
-        const ctx = getSTContext();
-        try {
-            const execFn = ctx?.executeSlashCommands || ctx?.executeSlashCommand || (typeof window !== 'undefined' ? window.executeSlashCommands : null);
-            if (typeof execFn === 'function') {
-                if (autoSend) {
-                    execFn(`/send ${text} | /trigger`);
-                    return;
-                }
-                execFn(`/setinput ${text}`);
-                return;
-            }
-        } catch (err) {
-            console.warn('[Sigea world] Slash command fallback to DOM:', err);
-        }
+        const str = String(text);
 
+        // Prefer direct DOM write into #send_textarea whenever available so `|` pipe characters & multiline blocks
+        // are NEVER truncated or interpreted as STScript command separators.
         if (typeof document !== 'undefined') {
             const input = document.getElementById('send_textarea');
             if (input) {
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
-                if (setter) setter.call(input, text);
-                else input.value = text;
+                const proto = typeof window !== 'undefined' ? window.HTMLTextAreaElement?.prototype : null;
+                const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
+                if (setter) setter.call(input, str);
+                else input.value = str;
                 input.dispatchEvent(new Event('input', { bubbles: true }));
                 input.dispatchEvent(new Event('change', { bubbles: true }));
-                input.focus();
+                input.focus?.();
                 if (autoSend) {
                     setTimeout(() => {
                         document.getElementById('send_but')?.click();
                     }, 100);
                 }
+                return;
             }
+        }
+
+        const ctx = getSTContext();
+        try {
+            const execFn = ctx?.executeSlashCommands || ctx?.executeSlashCommand || (typeof window !== 'undefined' ? window.executeSlashCommands : null);
+            if (typeof execFn === 'function') {
+                const escaped = str.replace(/\|/g, '\\|');
+                if (autoSend) {
+                    execFn(`/send ${escaped} | /trigger`);
+                    return;
+                }
+                execFn(`/setinput ${escaped}`);
+                return;
+            }
+        } catch (err) {
+            console.warn('[Sigea world] Slash command failed:', err);
         }
     },
 
@@ -488,8 +514,11 @@ export const assistantManager = {
         return baseCfg;
     },
 
-    // --- Low-level standalone API transport (with auto reasoning_effort & safetySettings downgrade) ---
-    async executeApiRequest(payloadMeta, { allowSafetyRetry = true, allowReasoningRetry = true, apiConfigOverride = null } = {}) {
+    // --- Low-level standalone API transport (local proxy serial queue, suffix split, CORS fallback, 75s AbortController, upstream error passthrough) ---
+    async executeApiRequest(
+        payloadMeta,
+        { allowSafetyRetry = true, allowReasoningRetry = true, allowSuffixSplitRetry = true, apiConfigOverride = null } = {}
+    ) {
         const cfg = apiConfigOverride ? { ...this.getApiConfig(), ...apiConfigOverride } : this.getApiConfig();
         const apiKey = String(cfg.apiKey || '').trim();
         if (!apiKey) {
@@ -522,10 +551,13 @@ export const assistantManager = {
             throw new Error('请先在「设置」页填写有效的 Base URL');
         }
 
-        const model = String(cfg.model || '').trim();
-        if (!model) {
+        const rawModel = String(cfg.model || '').trim();
+        if (!rawModel) {
             throw new Error('请先在「设置」页填写或拉取模型名称');
         }
+
+        const norm = normalizeModelAndEffort(rawModel, payloadMeta.body?.reasoning_effort || payloadMeta.reasoningEffort || '', { baseUrl });
+        const model = norm.model || rawModel;
 
         let fetchUrl = '';
         const fetchHeaders = { 'Content-Type': 'application/json' };
@@ -536,7 +568,12 @@ export const assistantManager = {
             fetchUrl = `${apiRoot}/chat/completions`;
             fetchHeaders.Authorization = `Bearer ${apiKey}`;
             fetchHeaders.Accept = 'text/event-stream, application/json';
-            reqBody = { ...payloadMeta.body, stream: true };
+            reqBody = {
+                ...payloadMeta.body,
+                model,
+                ...(norm.effort ? { reasoning_effort: norm.effort } : {}),
+                stream: true,
+            };
         } else {
             let modelId = model;
             if (!modelId.startsWith('models/')) {
@@ -544,49 +581,126 @@ export const assistantManager = {
             }
             const cleanRoot = baseUrl.replace(/\/v1beta$/i, '');
             fetchUrl = `${cleanRoot}/v1beta/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            if (norm.wasSplit && norm.effort && !payloadMeta.body?.generationConfig?.thinkingConfig) {
+                const tc = buildNativeThinkingConfig(norm.effort);
+                if (tc) {
+                    reqBody = {
+                        ...payloadMeta.body,
+                        generationConfig: { ...(payloadMeta.body?.generationConfig || {}), thinkingConfig: tc },
+                    };
+                }
+            }
         }
 
-        const response = await fetch(fetchUrl, {
-            method: 'POST',
-            headers: fetchHeaders,
-            body: JSON.stringify(reqBody),
-        });
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        if (controller) this.activeControllers.add(controller);
+
+        let response;
+        try {
+            response = await enqueueProxyRequest(baseUrl, async () => {
+                const timer = controller ? setTimeout(() => controller.abort(), 75000) : null;
+                try {
+                    try {
+                        return await fetch(fetchUrl, {
+                            method: 'POST',
+                            headers: fetchHeaders,
+                            body: JSON.stringify(reqBody),
+                            ...(controller ? { signal: controller.signal } : {}),
+                        });
+                    } catch (fetchErr) {
+                        if (isCorsOrNetworkFetchError(fetchErr)) {
+                            const fallback = await tryTavernBackendFallback({
+                                apiType: payloadMeta.apiType,
+                                baseUrl,
+                                apiKey,
+                                model,
+                                payload: reqBody,
+                                signal: controller?.signal,
+                            });
+                            if (fallback.ok) {
+                                const cleaned = extractAndStripModelOutput('openai', { choices: [{ message: { content: fallback.text } }] });
+                                if (cleaned) return { _fallbackOutput: cleaned };
+                            }
+                        }
+                        throw fetchErr;
+                    }
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            }, { signal: controller?.signal });
+        } finally {
+            if (controller) this.activeControllers.delete(controller);
+        }
+
+        if (response?._fallbackOutput) {
+            return response._fallbackOutput;
+        }
 
         if (!response.ok) {
-            const errText = await response.text().catch(() => '');
+            const errInfo = await extractUpstreamHttpError(response);
+            const errText = errInfo.detail || '';
+            // Auto-split model effort suffix retry on non-local proxy 400/404 model-not-found
+            if (
+                allowSuffixSplitRetry &&
+                !norm.wasSplit &&
+                (response.status === 400 || response.status === 404) &&
+                /model.*not\s*found|unknown\s*model|invalid\s*model/i.test(errText)
+            ) {
+                const forced = normalizeModelAndEffort(rawModel, payloadMeta.body?.reasoning_effort || '', { forceSplit: true });
+                if (forced.wasSplit) {
+                    const nextBody = payloadMeta.apiType === 'openai'
+                        ? { ...payloadMeta.body, model: forced.model, ...(forced.effort ? { reasoning_effort: forced.effort } : {}) }
+                        : payloadMeta.body;
+                    return this.executeApiRequest(
+                        { ...payloadMeta, body: nextBody, reasoningEffort: forced.effort || payloadMeta.reasoningEffort },
+                        {
+                            allowSafetyRetry,
+                            allowReasoningRetry,
+                            allowSuffixSplitRetry: false,
+                            apiConfigOverride: { ...cfg, model: forced.model },
+                        }
+                    );
+                }
+            }
             // Auto-downgrade OpenAI reasoning_effort if upstream proxy/model rejects the field with HTTP 400
             if (
                 allowReasoningRetry &&
                 payloadMeta.apiType === 'openai' &&
                 response.status === 400 &&
-                payloadMeta.body &&
-                payloadMeta.body.reasoning_effort !== undefined &&
+                reqBody &&
+                reqBody.reasoning_effort !== undefined &&
                 /reasoning_effort|unknown|unrecognized|extra_forbidden/i.test(errText)
             ) {
-                const bodyWithoutReasoning = { ...payloadMeta.body };
+                const bodyWithoutReasoning = { ...reqBody };
                 delete bodyWithoutReasoning.reasoning_effort;
                 return this.executeApiRequest(
-                    { ...payloadMeta, body: bodyWithoutReasoning },
-                    { allowSafetyRetry, allowReasoningRetry: false, apiConfigOverride }
+                    { ...payloadMeta, body: bodyWithoutReasoning, reasoningEffort: null },
+                    { allowSafetyRetry, allowReasoningRetry: false, allowSuffixSplitRetry, apiConfigOverride: { ...cfg, model } }
                 );
             }
-            // Auto-downgrade Google Native safetySettings from 5 categories to 4 if proxy rejects CIVIC_INTEGRITY
+            // Auto-downgrade Google Native safetySettings / thinkingConfig on HTTP 400
             if (
                 allowSafetyRetry &&
                 payloadMeta.apiType === 'native' &&
                 response.status === 400 &&
-                /CIVIC_INTEGRITY|safetySettings|harmCategory/i.test(errText)
+                /CIVIC_INTEGRITY|safetySettings|harmCategory|thinkingConfig|thinkingBudget/i.test(errText)
             ) {
+                const nextGen = { ...(reqBody?.generationConfig || {}) };
+                if (/thinkingConfig|thinkingBudget/i.test(errText)) delete nextGen.thinkingConfig;
                 const retryMeta = {
                     ...payloadMeta,
                     body: {
-                        ...payloadMeta.body,
+                        ...reqBody,
+                        generationConfig: nextGen,
                         safetySettings: GOOGLE_SAFETY_CORE4,
                     },
                 };
-                return this.executeApiRequest(retryMeta, { allowSafetyRetry: false, allowReasoningRetry, apiConfigOverride });
+                return this.executeApiRequest(retryMeta, { allowSafetyRetry: false, allowReasoningRetry, allowSuffixSplitRetry, apiConfigOverride: { ...cfg, model } });
             }
-            throw new Error(`HTTP ${response.status}: ${errText.slice(0, 160) || response.statusText}`);
+            const httpErr = new Error(errInfo.formatted);
+            httpErr.status = response.status;
+            httpErr.upstreamDetail = errText;
+            throw httpErr;
         }
 
         const contentType = response.headers.get('content-type') || '';
@@ -823,8 +937,9 @@ export const assistantManager = {
 
         const rawTarget = String(targetMsg.mes || '');
         const cleanTarget = purifyMessage(rawTarget, userState);
+        const originChatKey = getCurrentChatKey();
         const swipeId = getCurrentFloorSwipeId(targetIndex);
-        const lockKey = `${getCurrentChatKey()}:${targetIndex}:${swipeId}`;
+        const lockKey = `${originChatKey}:${targetIndex}:${swipeId}`;
 
         // 1. Concurrency lock (same floor + same swipe)
         if (this.floorInFlight.has(lockKey)) {
@@ -927,7 +1042,12 @@ export const assistantManager = {
                     safetySettings: GOOGLE_SAFETY_FULL,
                 }));
 
-                const piggyRes = extractAndApplyCortexPiggyback(reply, this.ui, { personaId: squadPersonas[0]?.id });
+                // Cross-chat & cross-swipe anti-contamination guard
+                if (getCurrentChatKey() !== originChatKey || getCurrentFloorSwipeId(targetIndex) !== swipeId) {
+                    return null;
+                }
+
+                const piggyRes = extractAndApplyCortexPiggyback(reply, this.ui, { personaId: squadPersonas[0]?.id, chatKey: originChatKey });
                 const comments = parseSquadCommentOutput(piggyRes.cleanedReply, squadPersonas, {
                     paragraphs,
                     userName: userPersona?.name,
@@ -1001,7 +1121,12 @@ export const assistantManager = {
                 safetySettings: GOOGLE_SAFETY_FULL,
             }));
 
-            const piggyRes = extractAndApplyCortexPiggyback(reply, this.ui, { personaId: persona.id });
+            // Cross-chat & cross-swipe anti-contamination guard
+            if (getCurrentChatKey() !== originChatKey || getCurrentFloorSwipeId(targetIndex) !== swipeId) {
+                return null;
+            }
+
+            const piggyRes = extractAndApplyCortexPiggyback(reply, this.ui, { personaId: persona.id, chatKey: originChatKey });
             const commentObj = parseCommentOutput(piggyRes.cleanedReply, persona, {
                 id: replaceCommentId || undefined,
                 modeBadge: payload.perspective.modeBadge,
@@ -1660,6 +1785,7 @@ export const assistantManager = {
         });
         const customTaskSystem = cSpec.customTaskSystem;
 
+        const originChatKey = getCurrentChatKey();
         this.dynamicPoolInFlight = true;
         this.syncTopStatusPopup();
         try {
@@ -1674,7 +1800,9 @@ export const assistantManager = {
                     apiConfigOverride: cortexCfg,
                 }
             );
-            const tagOpts = { personaId: persona.id, chatKey: getCurrentChatKey() };
+            // Cross-chat anti-contamination guard
+            if (getCurrentChatKey() !== originChatKey) return null;
+            const tagOpts = { personaId: persona.id, chatKey: originChatKey };
             const items = parseCortexJsonItems(reply, tagOpts);
             if (items.length === 0) throw new Error('皮层输出未解析到有效条目');
 
@@ -1682,10 +1810,17 @@ export const assistantManager = {
             if (force) this.ui?.showBubble?.(`大脑皮层已追加 ${items.length} 条构思（当前池内共 ${merged.length} 条）。`, '#a78bfa');
             return items;
         } catch (err) {
-            if (force) {
-                this.notify(`皮层构思失败：${err.message}`, 'error');
+            // Advance cooldown timestamp on non-forced soft-refusal / parse failure so heartbeat never loops every 10 seconds
+            if (!force) {
+                const { bucket } = getActiveCortexBucket(originChatKey);
+                persistCortexBucket(originChatKey, {
+                    lastGenerated: Date.now(),
+                    items: Array.isArray(bucket?.items) ? bucket.items : [],
+                });
+                saveState();
+                console.warn('[Sigea world] Dynamic pool skipped (cooldown advanced):', err.message);
             } else {
-                console.warn('[Sigea world] Dynamic pool skipped:', err.message);
+                this.notify(`皮层构思失败：${err.message}`, 'error');
             }
             return null;
         } finally {

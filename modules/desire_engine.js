@@ -1,6 +1,7 @@
-// modules/desire_engine.js — Vanessa Desire Engine v1.2.0 core state machine, 32 system suites,
-// Layer 1 desire presets, linkedGateUids smart sync, cross-gender anatomy templates, per-chat isolation,
-// mesId+swipeId rollback, paradox simulation, persistent darkweb items & universal sub-API routing
+// modules/desire_engine.js — Vanessa Desire Engine v1.4.5 core state machine, 29 system suites,
+// Layer 1 desire presets, linkedGateUids smart sync, cross-gender anatomy templates, per-chat isolation
+// (dossiers, outfits, accessories, persistent items, paradoxSim, microQueue, pinnedFetishes, hypno & lewdCrest),
+// mesId+swipeId rollback, 3,074 fetish encyclopedia controls, and local-proxy-aware sub-API routing.
 
 import {
     getSTContext,
@@ -29,6 +30,7 @@ import {
 import { ACHIEVEMENTS_408 } from './desire_data/achievements_408_data.js';
 import { PLAY_CARDS_481 } from './desire_data/play_cards_481_data.js';
 import { X15_DARKWEB_ITEMS, SESE_GACHA_ITEMS_630 } from './desire_data/x15_and_gacha_data.js';
+import { VDE_FULL_QUICK_REPLIES } from './desire_data/quick_replies_full_data.js';
 import {
     ensureBuiltinWorldbookProvisioned,
     syncBuiltinWorldbookGlobalActivation,
@@ -46,12 +48,29 @@ import {
 import {
     ensureFastIndexLoaded,
     ensureContentStoreLoaded,
+    ensureLocalScannerFullyReady,
     isFastIndexReady,
     isContentStoreReady,
     getLastLocalScanReport,
     getFastIndexSummaryStats,
     exportCleanedWorldbookObject,
 } from './desire_local_scanner.js';
+import {
+    ensureFetishEncyclopediaLoaded,
+    isFetishEncyclopediaReady,
+    getFetishSummaryStats,
+    getFetishVolumes,
+    exportFetishWorldbookObject,
+} from './desire_fetish_engine.js';
+import {
+    enqueueProxyRequest,
+    normalizeModelAndEffort,
+    buildNativeThinkingConfig,
+    extractUpstreamHttpError,
+    isCorsOrNetworkFetchError,
+    tryTavernBackendFallback,
+} from './local_proxy_adapter.js';
+import { setTopStatusSlot, clearTopStatusSlot } from './top_status_bus.js';
 import {
     GOOGLE_SAFETY_FULL,
     GOOGLE_SAFETY_CORE4,
@@ -539,6 +558,138 @@ export function getCurrentDesireChatKey() {
     return `char_${ctx.characterId ?? 'x'}_${String(charName || 'default').slice(0, 24)}`;
 }
 
+function createDefaultChatParadoxSim() {
+    return {
+        enabled: false,
+        mode: 'common_sense_override',
+        preSimFloorId: null,
+        pendingDismissNotice: false,
+    };
+}
+
+function createDefaultChatMicroQueue() {
+    return {
+        flow: '',
+        speed: '',
+        attitude: '',
+        ejacSite: '',
+        playCard: null,
+        itemInject: null,
+    };
+}
+
+function createDefaultChatHypnoState() {
+    return {
+        target: '',
+        commonSenseRules: [],
+        constrainedMode: false,
+        dollMode: false,
+        pendingDollOffAmnesia: false,
+    };
+}
+
+function createDefaultChatCrestState() {
+    return {
+        active: false,
+        target: '',
+        pleasure: 0,
+    };
+}
+
+function createFreshChatDesireBucket() {
+    return {
+        activeCharName: '',
+        dossiers: {},
+        chatStatCounters: createDefaultChatStatCounters(),
+        pinnedOuterOutfit: null,
+        pinnedAccessories: [],
+        persistentItems: [],
+        paradoxSim: createDefaultChatParadoxSim(),
+        microQueue: createDefaultChatMicroQueue(),
+        pinnedFetishes: [],
+        chatHypnoState: createDefaultChatHypnoState(),
+        chatCrestState: createDefaultChatCrestState(),
+    };
+}
+
+// One-time legacy global -> first active chat migration buffer (populated only when upgrading <= v1.4.4 settings.json)
+let pendingLegacyChatMigration = null;
+
+function ensureBucketShape(b) {
+    if (!b.dossiers || typeof b.dossiers !== 'object') b.dossiers = {};
+    if (!b.chatStatCounters || typeof b.chatStatCounters !== 'object') {
+        b.chatStatCounters = createDefaultChatStatCounters();
+    } else {
+        const defStats = createDefaultChatStatCounters();
+        for (const [k, v] of Object.entries(defStats)) {
+            if (b.chatStatCounters[k] === undefined) b.chatStatCounters[k] = v;
+        }
+    }
+    if (typeof b.activeCharName !== 'string') b.activeCharName = '';
+    if (b.pinnedOuterOutfit === undefined) b.pinnedOuterOutfit = null;
+    if (!Array.isArray(b.pinnedAccessories)) b.pinnedAccessories = [];
+    if (!Array.isArray(b.persistentItems)) b.persistentItems = [];
+    if (!b.paradoxSim || typeof b.paradoxSim !== 'object') {
+        b.paradoxSim = createDefaultChatParadoxSim();
+    } else {
+        const defP = createDefaultChatParadoxSim();
+        if (b.paradoxSim.enabled === undefined) b.paradoxSim.enabled = defP.enabled;
+        else b.paradoxSim.enabled = Boolean(b.paradoxSim.enabled);
+        if (b.paradoxSim.pendingDismissNotice === undefined) b.paradoxSim.pendingDismissNotice = defP.pendingDismissNotice;
+        else b.paradoxSim.pendingDismissNotice = Boolean(b.paradoxSim.pendingDismissNotice);
+        b.paradoxSim.mode = b.paradoxSim.mode === 'lucid_anomaly_cage' ? 'lucid_anomaly_cage' : 'common_sense_override';
+    }
+    if (!b.microQueue || typeof b.microQueue !== 'object') {
+        b.microQueue = createDefaultChatMicroQueue();
+    } else {
+        const defMq = createDefaultChatMicroQueue();
+        for (const [k, v] of Object.entries(defMq)) {
+            if (b.microQueue[k] === undefined) b.microQueue[k] = v;
+        }
+    }
+    if (!Array.isArray(b.pinnedFetishes)) b.pinnedFetishes = [];
+    if (!b.chatHypnoState || typeof b.chatHypnoState !== 'object') {
+        b.chatHypnoState = createDefaultChatHypnoState();
+    } else {
+        if (typeof b.chatHypnoState.target !== 'string') b.chatHypnoState.target = String(b.chatHypnoState.target || '');
+        if (!Array.isArray(b.chatHypnoState.commonSenseRules)) b.chatHypnoState.commonSenseRules = [];
+        b.chatHypnoState.constrainedMode = Boolean(b.chatHypnoState.constrainedMode);
+        b.chatHypnoState.dollMode = Boolean(b.chatHypnoState.dollMode);
+        b.chatHypnoState.pendingDollOffAmnesia = Boolean(b.chatHypnoState.pendingDollOffAmnesia);
+    }
+    if (!b.chatCrestState || typeof b.chatCrestState !== 'object') {
+        b.chatCrestState = createDefaultChatCrestState();
+    } else {
+        b.chatCrestState.active = Boolean(b.chatCrestState.active);
+        if (typeof b.chatCrestState.target !== 'string') b.chatCrestState.target = String(b.chatCrestState.target || '');
+        b.chatCrestState.pleasure = Math.max(0, Math.min(120, Math.round(Number(b.chatCrestState.pleasure) || 0)));
+    }
+    return b;
+}
+
+function applyOneTimeLegacyMigrationToBucket(b) {
+    if (!pendingLegacyChatMigration) return;
+    const mig = pendingLegacyChatMigration;
+    pendingLegacyChatMigration = null;
+    if (!b.pinnedOuterOutfit && mig.pinnedOuterOutfit) b.pinnedOuterOutfit = deepClone(mig.pinnedOuterOutfit);
+    if (b.pinnedAccessories.length === 0 && Array.isArray(mig.pinnedAccessories) && mig.pinnedAccessories.length > 0) {
+        b.pinnedAccessories = deepClone(mig.pinnedAccessories).slice(0, 3);
+    }
+    if (b.persistentItems.length === 0 && Array.isArray(mig.persistentItems) && mig.persistentItems.length > 0) {
+        b.persistentItems = deepClone(mig.persistentItems).slice(0, 4);
+    }
+    if (!b.paradoxSim.enabled && !b.paradoxSim.pendingDismissNotice && mig.paradoxSim && (mig.paradoxSim.enabled || mig.paradoxSim.pendingDismissNotice)) {
+        b.paradoxSim = { ...createDefaultChatParadoxSim(), ...deepClone(mig.paradoxSim) };
+    }
+    if (mig.microQueue && Object.values(mig.microQueue).some(Boolean)) {
+        b.microQueue = { ...createDefaultChatMicroQueue(), ...deepClone(mig.microQueue) };
+    }
+    if (userState.desireEngine && typeof userState.desireEngine === 'object') {
+        userState.desireEngine._migratedChatIsolatedV145 = true;
+    }
+    saveChatMetadataSafe();
+}
+
 export function getChatDesireState() {
     const ctx = getSTContext();
     const chatKey = getCurrentDesireChatKey();
@@ -546,24 +697,14 @@ export function getChatDesireState() {
         if (!holder.byChat || typeof holder.byChat !== 'object') {
             holder.byChat = {};
         }
-        if (!holder.byChat[chatKey] || typeof holder.byChat[chatKey] !== 'object') {
-            holder.byChat[chatKey] = {
-                activeCharName: '',
-                dossiers: {},
-                chatStatCounters: createDefaultChatStatCounters(),
-            };
+        const isBrandNew = !holder.byChat[chatKey] || typeof holder.byChat[chatKey] !== 'object';
+        if (isBrandNew) {
+            holder.byChat[chatKey] = createFreshChatDesireBucket();
         }
-        const b = holder.byChat[chatKey];
-        if (!b.dossiers || typeof b.dossiers !== 'object') b.dossiers = {};
-        if (!b.chatStatCounters || typeof b.chatStatCounters !== 'object') {
-            b.chatStatCounters = createDefaultChatStatCounters();
-        } else {
-            const defStats = createDefaultChatStatCounters();
-            for (const [k, v] of Object.entries(defStats)) {
-                if (b.chatStatCounters[k] === undefined) b.chatStatCounters[k] = v;
-            }
+        const b = ensureBucketShape(holder.byChat[chatKey]);
+        if (isBrandNew && pendingLegacyChatMigration) {
+            applyOneTimeLegacyMigrationToBucket(b);
         }
-        if (typeof b.activeCharName !== 'string') b.activeCharName = '';
         return b;
     };
 
@@ -573,14 +714,63 @@ export function getChatDesireState() {
         }
         return ensureBucket(ctx.chatMetadata[CHAT_DESIRE_META_KEY]);
     }
-    if (!fallbackChatStateMap.has(chatKey)) {
-        fallbackChatStateMap.set(chatKey, {
-            activeCharName: '',
-            dossiers: {},
-            chatStatCounters: createDefaultChatStatCounters(),
-        });
+    const isBrandNew = !fallbackChatStateMap.has(chatKey);
+    if (isBrandNew) {
+        fallbackChatStateMap.set(chatKey, createFreshChatDesireBucket());
     }
-    return fallbackChatStateMap.get(chatKey);
+    const b = ensureBucketShape(fallbackChatStateMap.get(chatKey));
+    if (isBrandNew && pendingLegacyChatMigration) {
+        applyOneTimeLegacyMigrationToBucket(b);
+    }
+    return b;
+}
+
+export function resetFallbackChatDesireStateForTest() {
+    fallbackChatStateMap.clear();
+    pendingLegacyChatMigration = null;
+}
+
+function attachChatIsolatedAccessors(deObj) {
+    if (!deObj || typeof deObj !== 'object') return deObj;
+    const defineField = (prop, sanitize) => {
+        Object.defineProperty(deObj, prop, {
+            enumerable: true,
+            configurable: true,
+            get() {
+                return getChatDesireState()[prop];
+            },
+            set(val) {
+                const b = getChatDesireState();
+                b[prop] = sanitize ? sanitize(val) : val;
+            },
+        });
+    };
+    defineField('activeCharName', (v) => String(v || ''));
+    defineField('dossiers', (v) => (v && typeof v === 'object' ? v : {}));
+    defineField('pinnedOuterOutfit', (v) => (v && typeof v === 'object' ? v : null));
+    defineField('pinnedAccessories', (v) => (Array.isArray(v) ? v.slice(0, 3) : []));
+    defineField('persistentItems', (v) => (Array.isArray(v) ? v.filter(Boolean).slice(0, 4) : []));
+    defineField('paradoxSim', (v) => ({
+        ...createDefaultChatParadoxSim(),
+        ...(v && typeof v === 'object' ? v : {}),
+        enabled: Boolean(v?.enabled),
+        pendingDismissNotice: Boolean(v?.pendingDismissNotice),
+        mode: v?.mode === 'lucid_anomaly_cage' ? 'lucid_anomaly_cage' : 'common_sense_override',
+    }));
+    defineField('microQueue', (v) => ({
+        ...createDefaultChatMicroQueue(),
+        ...(v && typeof v === 'object' ? v : {}),
+    }));
+    defineField('pinnedFetishes', (v) => (Array.isArray(v) ? v.filter(Boolean) : []));
+    defineField('chatHypnoState', (v) => ({
+        ...createDefaultChatHypnoState(),
+        ...(v && typeof v === 'object' ? v : {}),
+    }));
+    defineField('chatCrestState', (v) => ({
+        ...createDefaultChatCrestState(),
+        ...(v && typeof v === 'object' ? v : {}),
+    }));
+    return deObj;
 }
 
 function persistChatDesireState() {
@@ -967,6 +1157,13 @@ export function createDefaultDesireEngineState() {
         // Layer 1 Desire Engine Presets
         activeDesirePresetId: 'v9_default',
         savedDesirePresets: [],
+        // v1.4.5 3,074-entry 1:1 Deterministic Non-Random Fetish Encyclopedia preferences
+        fetishState: {
+            enabled: true,
+            volStates: {},
+            uidStates: {},
+        },
+        _migratedChatIsolatedV145: true,
         // v1.4.0 Ultra-Fast Local Self-Scan Worldbook Engine & Stratified Sampling (0-API, <10ms)
         worldbookEngineMode: 'local_fast',  // 'local_fast' (default 0-lag) | 'native_worldbook'
         localDrawMode: '4c_inspire_3',      // '4c_inspire_3' (mutex=1, inspire=3-pick) | 'v9_stable_1' (all=1)
@@ -1081,14 +1278,48 @@ export function createDefaultDesireEngineState() {
             playCategory: '全部',
             playSearch: '',
             playSubMode: 'roleplay',
+            fetishVol: 'ALL',
+            fetishFilter: 'all',
+            fetishQuery: '',
+            fetishPage: 1,
+            fetishExpandedUid: 0,
+            qrSceneQuery: '',
+            qrSceneBook: '',
+            qrScenePage: 1,
+            v7Page: 1,
+            hypnoTarget: '',
+            hypnoOrder: '',
+            hypnoCommonSenseDraft: '',
+            crestTarget: '',
+            outfitQuery: '',
         },
     };
 }
 
 export function normalizeDesireEngineState(raw) {
     const def = createDefaultDesireEngineState();
-    if (!raw || typeof raw !== 'object') return def;
+    if (!raw || typeof raw !== 'object') return attachChatIsolatedAccessors(def);
 
+    // Detect legacy v1.4.4 global chat-scoped fields for smooth one-time migration into first active chat bucket
+    const hadLegacyChatFields = !raw._migratedChatIsolatedV145 && Boolean(
+        raw.pinnedOuterOutfit ||
+        (Array.isArray(raw.pinnedAccessories) && raw.pinnedAccessories.length > 0) ||
+        (Array.isArray(raw.persistentItems) && raw.persistentItems.length > 0) ||
+        raw.paradoxSim?.enabled ||
+        raw.paradoxSim?.pendingDismissNotice ||
+        (raw.microQueue && Object.values(raw.microQueue).some(Boolean))
+    );
+    if (hadLegacyChatFields) {
+        pendingLegacyChatMigration = {
+            pinnedOuterOutfit: raw.pinnedOuterOutfit || null,
+            pinnedAccessories: Array.isArray(raw.pinnedAccessories) ? raw.pinnedAccessories.slice(0, 3) : [],
+            persistentItems: Array.isArray(raw.persistentItems) ? raw.persistentItems.filter(Boolean).slice(0, 4) : [],
+            paradoxSim: raw.paradoxSim && typeof raw.paradoxSim === 'object' ? { ...raw.paradoxSim } : null,
+            microQueue: raw.microQueue && typeof raw.microQueue === 'object' ? { ...raw.microQueue } : null,
+        };
+    }
+
+    const rawFetish = raw.fetishState && typeof raw.fetishState === 'object' ? raw.fetishState : {};
     const merged = {
         ...def,
         ...raw,
@@ -1096,16 +1327,17 @@ export function normalizeDesireEngineState(raw) {
         dedicatedApi: { ...def.dedicatedApi, ...(raw.dedicatedApi || {}) },
         activeDesirePresetId: typeof raw.activeDesirePresetId === 'string' && raw.activeDesirePresetId.trim() ? raw.activeDesirePresetId.trim() : 'v9_default',
         savedDesirePresets: Array.isArray(raw.savedDesirePresets) ? raw.savedDesirePresets.slice(0, 24) : [],
+        fetishState: {
+            enabled: rawFetish.enabled !== false,
+            volStates: rawFetish.volStates && typeof rawFetish.volStates === 'object' ? { ...rawFetish.volStates } : {},
+            uidStates: rawFetish.uidStates && typeof rawFetish.uidStates === 'object' ? { ...rawFetish.uidStates } : {},
+        },
+        _migratedChatIsolatedV145: !hadLegacyChatFields,
         targetScope: raw.targetScope === 'focused' ? 'focused' : 'all',
         focusedCharacter: typeof raw.focusedCharacter === 'string' ? raw.focusedCharacter : '',
         promptAnchorMode: raw.promptAnchorMode === 'post_history' ? 'post_history' : 'chat_tail',
         autoSyncSystemOptionPack: raw.autoSyncSystemOptionPack !== false,
         autoOpenedGatesBySuite: raw.autoOpenedGatesBySuite && typeof raw.autoOpenedGatesBySuite === 'object' ? raw.autoOpenedGatesBySuite : {},
-        paradoxSim: {
-            ...def.paradoxSim,
-            ...(raw.paradoxSim && typeof raw.paradoxSim === 'object' ? raw.paradoxSim : {}),
-        },
-        persistentItems: Array.isArray(raw.persistentItems) ? raw.persistentItems.filter(Boolean).slice(0, 4) : [],
         _activeFlirt643ResolvedText: typeof raw._activeFlirt643ResolvedText === 'string' ? raw._activeFlirt643ResolvedText : '',
         uidStates: { ...(raw.uidStates && typeof raw.uidStates === 'object' ? raw.uidStates : def.uidStates) },
         enabledSystems: { ...def.enabledSystems, ...(raw.enabledSystems || {}) },
@@ -1114,11 +1346,8 @@ export function normalizeDesireEngineState(raw) {
         contrastAxes: { ...def.contrastAxes, ...(raw.contrastAxes || {}) },
         roleGuardrails: { ...(raw.roleGuardrails || {}) },
         customRoles: Array.isArray(raw.customRoles) ? raw.customRoles.filter(Boolean) : [],
-        pinnedAccessories: Array.isArray(raw.pinnedAccessories) ? raw.pinnedAccessories.slice(0, 3) : [],
         proseSelectionOrder: Array.isArray(raw.proseSelectionOrder) ? raw.proseSelectionOrder.map(Number).filter(Number.isFinite) : [],
-        microQueue: { ...def.microQueue, ...(raw.microQueue || {}) },
         tempoState: { ...def.tempoState, ...(raw.tempoState || {}) },
-        dossiers: raw.dossiers && typeof raw.dossiers === 'object' ? raw.dossiers : {},
         unlockedAchievements: raw.unlockedAchievements && typeof raw.unlockedAchievements === 'object' ? raw.unlockedAchievements : {},
         achievementCounters: { ...def.achievementCounters, ...(raw.achievementCounters || {}) },
         uiState: {
@@ -1131,6 +1360,16 @@ export function normalizeDesireEngineState(raw) {
             qrChain: Array.isArray(raw.uiState?.qrChain) ? raw.uiState.qrChain.slice(0, 8) : [],
         },
     };
+
+    // Strip own data copies of chat-isolated keys before attaching live chatMetadata getters/setters
+    for (const ck of [
+        'activeCharName', 'dossiers', 'pinnedOuterOutfit', 'pinnedAccessories',
+        'persistentItems', 'paradoxSim', 'microQueue', 'pinnedFetishes',
+        'chatHypnoState', 'chatCrestState',
+    ]) {
+        delete merged[ck];
+    }
+    attachChatIsolatedAccessors(merged);
 
     if (!DESIRE_API_MODE_META[merged.apiMode]) merged.apiMode = 'none';
     if (!['local_fast', 'native_worldbook'].includes(merged.worldbookEngineMode)) {
@@ -1146,11 +1385,6 @@ export function normalizeDesireEngineState(raw) {
     }
     merged.stageGate = '';
     merged.postCumLock = Boolean(merged.postCumLock);
-    if (!['common_sense_override', 'lucid_anomaly_cage'].includes(merged.paradoxSim.mode)) {
-        merged.paradoxSim.mode = 'common_sense_override';
-    }
-    merged.paradoxSim.enabled = Boolean(merged.paradoxSim.enabled);
-    merged.paradoxSim.pendingDismissNotice = Boolean(merged.paradoxSim.pendingDismissNotice);
     if (merged.proseMixMode !== 'dual') merged.proseMixMode = 'single';
     if (merged.ntrVariant !== 'inevitable') merged.ntrVariant = 'reversible';
     if (!['lurk', 'interlude', 'push'].includes(merged.tempoState.tier)) merged.tempoState.tier = 'lurk';
@@ -1197,7 +1431,12 @@ export function normalizeDesireEngineState(raw) {
 
 export function getDesireState() {
     if (!userState.desireEngine || typeof userState.desireEngine !== 'object') {
-        userState.desireEngine = createDefaultDesireEngineState();
+        userState.desireEngine = attachChatIsolatedAccessors(createDefaultDesireEngineState());
+    } else {
+        const desc = Object.getOwnPropertyDescriptor(userState.desireEngine, 'pinnedFetishes');
+        if (!desc || typeof desc.get !== 'function') {
+            attachChatIsolatedAccessors(userState.desireEngine);
+        }
     }
     return userState.desireEngine;
 }
@@ -1491,12 +1730,13 @@ export const DesireEngine = {
             const isLocalFast = de.worldbookEngineMode !== 'native_worldbook';
 
             if (isLocalFast) {
-                // v1.4.0 Ultra-Fast Local Engine: load 1.2MB deduplicated index + lazy content map (0 disk writes, <10ms scan)
-                await ensureFastIndexLoaded().catch(() => null);
-                ensureContentStoreLoaded().catch(() => null);
+                // v1.4.5 Ultra-Fast Local Engine: load deduplicated index + content store + 3,074 fetish encyclopedia
+                await ensureLocalScannerFullyReady().catch(() => null);
+                ensureFetishEncyclopediaLoaded().catch(() => null);
                 // Cleanly uncheck the 70MB native built-in worldbook from Luker/ST global selection so ST never lags scanning it
                 await unmountBuiltinGlobalWorldbookOnly().catch(() => {});
             } else {
+                ensureFetishEncyclopediaLoaded().catch(() => null);
                 const prov = await ensureBuiltinWorldbookProvisioned({ force: false }).catch(() => ({ ok: false, offlineBuiltin: true }));
                 if (prov?.offlineBuiltin) {
                     await detectAndBindDesireWorldbook({ forceRefresh: false }).catch(() => {});
@@ -1633,9 +1873,12 @@ export const DesireEngine = {
     setEngineMasterEnabled(enabled) {
         const de = getDesireState();
         de.engineMasterEnabled = Boolean(enabled);
-        if (de.worldbookEngineMode === 'native_worldbook') {
-            syncBuiltinWorldbookGlobalActivation(de.engineMasterEnabled);
-        } else if (de.engineMasterEnabled) {
+        if (!de.engineMasterEnabled) {
+            syncBuiltinWorldbookGlobalActivation(false).catch?.(() => {});
+            unmountBuiltinGlobalWorldbookOnly().catch(() => {});
+        } else if (de.worldbookEngineMode === 'native_worldbook') {
+            syncBuiltinWorldbookGlobalActivation(true).catch?.(() => {});
+        } else {
             unmountBuiltinGlobalWorldbookOnly().catch(() => {});
         }
         if (de.engineMasterEnabled) {
@@ -1650,6 +1893,267 @@ export const DesireEngine = {
         syncPromptsSafely();
         this.emitChange('master_toggle');
         return de.engineMasterEnabled;
+    },
+
+    // ==================== 3,074 Fetish Encyclopedia Controls & Per-Chat Pinned Fetishes ====================
+
+    getFetishState() {
+        const de = getDesireState();
+        if (!de.fetishState || typeof de.fetishState !== 'object') {
+            de.fetishState = { enabled: true, volStates: {}, uidStates: {} };
+        }
+        if (!de.fetishState.volStates || typeof de.fetishState.volStates !== 'object') de.fetishState.volStates = {};
+        if (!de.fetishState.uidStates || typeof de.fetishState.uidStates !== 'object') de.fetishState.uidStates = {};
+        return de.fetishState;
+    },
+
+    setFetishEnabled(enabled) {
+        const fs = this.getFetishState();
+        fs.enabled = Boolean(enabled);
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('fetish');
+        return fs.enabled;
+    },
+
+    setFetishVolState(volCode, enabled) {
+        const code = String(volCode || '').trim().toUpperCase();
+        if (!code) return false;
+        const fs = this.getFetishState();
+        fs.volStates[code] = Boolean(enabled);
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('fetish');
+        return fs.volStates[code];
+    },
+
+    setFetishUidState(uid, enabled) {
+        const u = Number(uid);
+        if (!Number.isFinite(u)) return false;
+        const fs = this.getFetishState();
+        fs.uidStates[String(u)] = Boolean(enabled);
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('fetish');
+        return fs.uidStates[String(u)];
+    },
+
+    applyFetishPreset(mode = 'default22') {
+        const fs = this.getFetishState();
+        const vols = getFetishVolumes();
+        if (mode === 'off') {
+            fs.enabled = false;
+            fs.volStates = {};
+            fs.uidStates = {};
+        } else if (mode === 'all26') {
+            fs.enabled = true;
+            fs.uidStates = {};
+            const nextVols = { NON_BG: true };
+            for (const v of vols) nextVols[v.code] = true;
+            for (const code of ['O', 'W', 'X', 'Z']) nextVols[code] = true;
+            fs.volStates = nextVols;
+        } else {
+            // default22: 22 regular BG volumes ON, O/W/X/Z protected volumes OFF
+            fs.enabled = true;
+            fs.volStates = {};
+            fs.uidStates = {};
+        }
+        saveState();
+        syncPromptsSafely();
+        this.emitChange('fetish');
+        return getFetishSummaryStats(getDesireState());
+    },
+
+    getPinnedFetishes() {
+        const bucket = getChatDesireState();
+        return Array.isArray(bucket.pinnedFetishes) ? bucket.pinnedFetishes : [];
+    },
+
+    pinFetish({ uid, title = '', vol = '' } = {}) {
+        const u = Number(uid);
+        if (!Number.isFinite(u)) return { ok: false, error: '无效性癖 UID' };
+        const bucket = getChatDesireState();
+        const list = Array.isArray(bucket.pinnedFetishes) ? [...bucket.pinnedFetishes] : [];
+        const existingIdx = list.findIndex(x => Number(x?.uid) === u);
+        const rec = { uid: u, title: stripExcl(title || `#${u}`), vol: String(vol || '') };
+        if (existingIdx >= 0) {
+            list[existingIdx] = rec;
+        } else {
+            list.push(rec);
+        }
+        bucket.pinnedFetishes = list;
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('fetish_pin');
+        return { ok: true, count: list.length, item: rec };
+    },
+
+    unpinFetish(uid) {
+        const u = Number(uid);
+        const bucket = getChatDesireState();
+        const before = (bucket.pinnedFetishes || []).length;
+        bucket.pinnedFetishes = (bucket.pinnedFetishes || []).filter(x => Number(x?.uid) !== u);
+        if (bucket.pinnedFetishes.length !== before) {
+            persistChatDesireState();
+            syncPromptsSafely();
+            this.emitChange('fetish_pin');
+            return true;
+        }
+        return false;
+    },
+
+    async exportCleanedFetishWorldbook() {
+        await ensureFetishEncyclopediaLoaded().catch(() => null);
+        return exportFetishWorldbookObject(getDesireState(), this.getPinnedFetishes());
+    },
+
+    // ==================== Per-Chat Hypnotism V2 & Lewd Crest V2 State ====================
+
+    getChatHypnoState() {
+        return getChatDesireState().chatHypnoState;
+    },
+
+    setHypnoTarget(target) {
+        const st = getChatDesireState().chatHypnoState;
+        st.target = stripExcl(target || '');
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return st;
+    },
+
+    addCommonSenseRule(ruleText) {
+        const clean = stripExcl(ruleText || '');
+        if (!clean) return { ok: false, error: '常识篡改内容不能为空' };
+        const st = getChatDesireState().chatHypnoState;
+        if (!Array.isArray(st.commonSenseRules)) st.commonSenseRules = [];
+        if (!st.commonSenseRules.includes(clean)) {
+            st.commonSenseRules.push(clean);
+            if (st.commonSenseRules.length > 8) st.commonSenseRules = st.commonSenseRules.slice(-8);
+        }
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return { ok: true, rules: [...st.commonSenseRules] };
+    },
+
+    removeCommonSenseRule(idxOrRule) {
+        const st = getChatDesireState().chatHypnoState;
+        if (!Array.isArray(st.commonSenseRules)) return false;
+        const before = st.commonSenseRules.length;
+        if (typeof idxOrRule === 'number') {
+            st.commonSenseRules.splice(idxOrRule, 1);
+        } else {
+            st.commonSenseRules = st.commonSenseRules.filter(r => r !== idxOrRule);
+        }
+        if (st.commonSenseRules.length !== before) {
+            persistChatDesireState();
+            syncPromptsSafely();
+            this.emitChange('hypno_crest');
+            return true;
+        }
+        return false;
+    },
+
+    toggleConstrainedMode(forceVal = undefined) {
+        const st = getChatDesireState().chatHypnoState;
+        const next = forceVal !== undefined ? Boolean(forceVal) : !Boolean(st.constrainedMode);
+        st.constrainedMode = next;
+        if (next) {
+            st.dollMode = false;
+            st.pendingDollOffAmnesia = false;
+        }
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return { enabled: next, state: { ...st } };
+    },
+
+    toggleDollMode(forceVal = undefined) {
+        const st = getChatDesireState().chatHypnoState;
+        const prev = Boolean(st.dollMode);
+        const next = forceVal !== undefined ? Boolean(forceVal) : !prev;
+        st.dollMode = next;
+        let amnesiaPrompt = '';
+        if (next) {
+            st.constrainedMode = false;
+            st.pendingDollOffAmnesia = false;
+        } else if (prev && !next) {
+            st.pendingDollOffAmnesia = true;
+            const tpl = VDE_FULL_QUICK_REPLIES?.hypnoCrest?.hypnotism?.persistentPrompts?.dollOffAmnesia || '';
+            const target = st.target || getActiveCharacterName() || '{{char}}';
+            const uName = getSTContext()?.name1 || '{{user}}';
+            amnesiaPrompt = tpl.replace(/\{\{target\}\}/g, target).replace(/\{\{user\}\}/g, uName);
+        }
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return { enabled: next, amnesiaPrompt, state: { ...st } };
+    },
+
+    resetHypnoState() {
+        const b = getChatDesireState();
+        b.chatHypnoState = createDefaultChatHypnoState();
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return b.chatHypnoState;
+    },
+
+    getChatCrestState() {
+        return getChatDesireState().chatCrestState;
+    },
+
+    imprintLewdCrest(targetName = '') {
+        const b = getChatDesireState();
+        const target = stripExcl(targetName || b.chatCrestState?.target || getActiveCharacterName() || '');
+        b.chatCrestState = { active: true, target, pleasure: 0 };
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return { ...b.chatCrestState };
+    },
+
+    adjustLewdCrestPleasure(delta = 15) {
+        const st = getChatDesireState().chatCrestState;
+        if (!st.active) st.active = true;
+        st.pleasure = Math.max(0, Math.min(120, Math.round((Number(st.pleasure) || 0) + Number(delta || 0))));
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return { ...st };
+    },
+
+    detonateLewdCrest() {
+        const b = getChatDesireState();
+        const st = b.chatCrestState;
+        const pleasure = Math.max(0, Math.round(Number(st.pleasure) || 0));
+        const target = stripExcl(st.target || getActiveCharacterName() || '{{char}}');
+        const uName = getSTContext()?.name1 || '{{user}}';
+        const tiers = Array.isArray(VDE_FULL_QUICK_REPLIES?.hypnoCrest?.lewdCrest?.detonateTiers)
+            ? VDE_FULL_QUICK_REPLIES.hypnoCrest.lewdCrest.detonateTiers
+            : [];
+        const matched = tiers.find(t => pleasure >= Number(t.min ?? 0) && pleasure <= Number(t.max ?? 99999))
+            || tiers[tiers.length - 1]
+            || { label: '引爆', prompt: '{{user}}引爆了{{target}}身上的快感淫纹。' };
+        const prompt = String(matched.prompt || '')
+            .replace(/\{\{target\}\}/g, target)
+            .replace(/\{\{user\}\}/g, uName)
+            .replace(/\{\{pleasure\}\}/g, String(pleasure));
+        b.chatCrestState = createDefaultChatCrestState();
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return { ok: true, pleasure, tier: matched, prompt };
+    },
+
+    resetLewdCrest() {
+        const b = getChatDesireState();
+        b.chatCrestState = createDefaultChatCrestState();
+        persistChatDesireState();
+        syncPromptsSafely();
+        this.emitChange('hypno_crest');
+        return b.chatCrestState;
     },
 
     detectActiveConflicts() {
@@ -1721,10 +2225,7 @@ export const DesireEngine = {
     },
 
     onChatChanged() {
-        const de = getDesireState();
-        const bucket = getChatDesireState();
-        de.activeCharName = bucket.activeCharName || '';
-        de.dossiers = bucket.dossiers || {};
+        getChatDesireState();
         this.emitChange('chat_changed');
     },
 
@@ -2492,7 +2993,7 @@ export const DesireEngine = {
         if (mode === 'common_sense_override' || mode === 'lucid_anomaly_cage') {
             de.paradoxSim.mode = mode;
         }
-        saveState();
+        persistChatDesireState();
         syncPromptsSafely();
         this.emitChange('paradox_sim');
         return { ...de.paradoxSim };
@@ -2505,7 +3006,7 @@ export const DesireEngine = {
         de.paradoxSim.enabled = true;
         de.paradoxSim.pendingDismissNotice = false;
         de.paradoxSim.preSimFloorId = Math.max(0, chatLen - 1);
-        saveState();
+        persistChatDesireState();
         syncPromptsSafely();
         this.emitChange('paradox_sim');
         try {
@@ -2551,7 +3052,7 @@ export const DesireEngine = {
         }
         de.paradoxSim.enabled = false;
         de.paradoxSim.pendingDismissNotice = hadActiveSim;
-        saveState();
+        persistChatDesireState();
         syncPromptsSafely();
         this.emitChange('paradox_dismiss');
         return { ok: true, pendingDismissNotice: hadActiveSim, hadActiveSim, updates };
@@ -2585,7 +3086,7 @@ export const DesireEngine = {
         }
         de.persistentItems = list;
         bumpChatStatCounter('darkwebUsedCount', 1);
-        saveState();
+        persistChatDesireState();
         syncPromptsSafely();
         this.emitChange('persistent_items');
         return { ok: true, item: rec, count: list.length };
@@ -2596,7 +3097,7 @@ export const DesireEngine = {
         const before = (de.persistentItems || []).length;
         de.persistentItems = (de.persistentItems || []).filter(x => x.id !== idOrName && x.name !== idOrName);
         if (de.persistentItems.length !== before) {
-            saveState();
+            persistChatDesireState();
             syncPromptsSafely();
             this.emitChange('persistent_items');
             return true;
@@ -2651,8 +3152,10 @@ export const DesireEngine = {
         const name = stripExcl(rawName);
         if (!name) return { ok: false, error: '请输入欲望预设名称' };
         const de = getDesireState();
+        const explicitRedLockUids = [...RED_LOCK_UID_SET].filter(u => Boolean(de.uidStates?.[String(u)]));
         const snap = {
             uidStates: deepClone(de.uidStates || {}),
+            explicitRedLockUids,
             enabledSystems: deepClone(de.enabledSystems || {}),
             paradoxSim: deepClone(de.paradoxSim || {}),
             contrastAxes: deepClone(de.contrastAxes || {}),
@@ -2716,6 +3219,23 @@ export const DesireEngine = {
         const prevKeys = new Set(Object.keys(de.uidStates || {}));
         for (const k of Object.keys(snap.uidStates || {})) prevKeys.add(k);
         const nextUidStates = deepClone(snap.uidStates || createV9BaselineUidStates());
+        // Anti-revival protection for legacy presets that did not explicitly track red-lock consent
+        if (!Array.isArray(snap.explicitRedLockUids)) {
+            const linkedRedUids = new Set();
+            for (const [sysId, isOn] of Object.entries(snap.enabledSystems || {})) {
+                if (!isOn) continue;
+                const suite = SYSTEM_SUITES_14[sysId];
+                if (suite && (suite.redLock || suite.tabCategory === 'simulation') && Array.isArray(suite.linkedGateUids)) {
+                    for (const g of suite.linkedGateUids) linkedRedUids.add(Number(g));
+                }
+            }
+            for (const redUid of [...RED_LOCK_UID_SET, 9400]) {
+                const k = String(redUid);
+                if (nextUidStates[k] === true && !linkedRedUids.has(redUid) && de.uidStates?.[k] !== true) {
+                    nextUidStates[k] = false;
+                }
+            }
+        }
         const syncMap = {};
         for (const k of prevKeys) {
             syncMap[k] = Boolean(nextUidStates[k]);
@@ -2723,7 +3243,7 @@ export const DesireEngine = {
 
         de.uidStates = nextUidStates;
         de.enabledSystems = { ...createDefaultDesireEngineState().enabledSystems, ...deepClone(snap.enabledSystems || {}) };
-        de.paradoxSim = { ...createDefaultDesireEngineState().paradoxSim, ...deepClone(snap.paradoxSim || {}) };
+        de.paradoxSim = { ...createDefaultChatParadoxSim(), ...deepClone(snap.paradoxSim || {}) };
         de.contrastAxes = { ...createDefaultDesireEngineState().contrastAxes, ...deepClone(snap.contrastAxes || {}) };
         if (snap.flirt643State) de.flirt643State = { ...de.flirt643State, ...deepClone(snap.flirt643State) };
         if (snap.corruptionState) de.corruptionState = { ...de.corruptionState, ...deepClone(snap.corruptionState) };
@@ -2733,7 +3253,7 @@ export const DesireEngine = {
         de.promptAnchorMode = snap.promptAnchorMode === 'post_history' ? 'post_history' : 'chat_tail';
         de.activeDesirePresetId = presetId;
         markUserUidMutation();
-        saveState();
+        persistChatDesireState();
         syncPromptsSafely();
         this.emitChange('desire_preset');
 
@@ -2892,11 +3412,14 @@ export const DesireEngine = {
                 ? msg.extra.sigeaWorld.fastChannel[swipeKey].spans
                 : [];
             for (const sp of spans) {
-                const r = stripExcl(sp?.role || '');
+                const r = stripExcl(sp?.roleName || sp?.role || '');
                 if (!isIgnorableExtractedRole(r, protagonistName)) names.add(r);
             }
             const extracted = extractRealSpeakerFromFloor(msg, protagonistName);
             if (extracted) names.add(extracted);
+            // Dynamic third-party group-card speaker detection from narrative dialogue attribution
+            const dynSpk = this.extractThirdPartySpeakersFromProse(String(msg.mes || ''), protagonistName);
+            for (const dName of dynSpk) names.add(dName);
         }
         for (const k of Object.keys(de.roleGuardrails || {})) {
             const clean = stripExcl(k);
@@ -2943,7 +3466,7 @@ export const DesireEngine = {
             content: stripExcl(content).slice(0, 600),
             source,
         };
-        saveState();
+        persistChatDesireState();
         this.emitChange('pin_outfit');
         return true;
     },
@@ -2951,7 +3474,7 @@ export const DesireEngine = {
     unpinOuterOutfit() {
         const de = getDesireState();
         de.pinnedOuterOutfit = null;
-        saveState();
+        persistChatDesireState();
         this.emitChange('pin_outfit');
     },
 
@@ -2975,7 +3498,7 @@ export const DesireEngine = {
             list.push(rec);
         }
         de.pinnedAccessories = list;
-        saveState();
+        persistChatDesireState();
         this.emitChange('pin_accessory');
         return { ok: true, count: list.length };
     },
@@ -2983,7 +3506,7 @@ export const DesireEngine = {
     unpinAccessoryItem(idOrTitle) {
         const de = getDesireState();
         de.pinnedAccessories = (de.pinnedAccessories || []).filter(x => x.id !== idOrTitle && x.title !== idOrTitle);
-        saveState();
+        persistChatDesireState();
         this.emitChange('pin_accessory');
     },
 
@@ -2994,7 +3517,7 @@ export const DesireEngine = {
         if (!['flow', 'speed', 'attitude', 'ejacSite'].includes(field)) return;
         const nextVal = String(val || '');
         de.microQueue[field] = de.microQueue[field] === nextVal ? '' : nextVal;
-        saveState();
+        persistChatDesireState();
         this.emitChange('micro');
     },
 
@@ -3009,7 +3532,7 @@ export const DesireEngine = {
             coupleRoleplay: Boolean(coupleRoleplay),
         };
         de.achievementCounters.play_cards_used = (Number(de.achievementCounters.play_cards_used) || 0) + 1;
-        saveState();
+        persistChatDesireState();
         syncPromptsSafely();
         this.emitChange('micro');
         return true;
@@ -3025,13 +3548,14 @@ export const DesireEngine = {
             source,
             summary: stripExcl(summary).slice(0, 420),
         };
-        saveState();
+        persistChatDesireState();
         this.emitChange('micro');
         return true;
     },
 
     clearMicroQueue() {
         const de = getDesireState();
+        const hypno = getChatDesireState().chatHypnoState;
         const hadAny = Boolean(
             de.microQueue.flow ||
             de.microQueue.speed ||
@@ -3040,15 +3564,19 @@ export const DesireEngine = {
             de.microQueue.playCard ||
             de.microQueue.itemInject ||
             de.lastPeachRoll?.hit ||
-            de.paradoxSim?.pendingDismissNotice
+            de.paradoxSim?.pendingDismissNotice ||
+            hypno?.pendingDollOffAmnesia
         );
-        de.microQueue = { flow: '', speed: '', attitude: '', ejacSite: '', playCard: null, itemInject: null };
+        de.microQueue = createDefaultChatMicroQueue();
         if (de.lastPeachRoll) de.lastPeachRoll.consumed = true;
         if (de.paradoxSim?.pendingDismissNotice) {
             de.paradoxSim.pendingDismissNotice = false;
         }
+        if (hypno?.pendingDollOffAmnesia) {
+            hypno.pendingDollOffAmnesia = false;
+        }
         if (hadAny) {
-            saveState();
+            persistChatDesireState();
             this.emitChange('micro_clear');
         }
         return hadAny;
@@ -3118,14 +3646,56 @@ export const DesireEngine = {
         return next;
     },
 
+    extractThirdPartySpeakersFromProse(rawProse = '', protagonistName = '') {
+        const prose = String(rawProse || '')
+            .replace(/<!--[\s\S]*?-->/g, ' ')
+            .replace(/<(?:thinking|think|thought)\b[^>]*>[\s\S]*?<\/(?:thinking|think|thought)>/gi, ' ')
+            .replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, ' ');
+        if (prose.length < 16) return [];
+        const STOP = new Set([
+            '但是', '然而', '虽然', '因为', '所以', '可是', '而且', '如果', '不过', '只是', '于是', '然后',
+            '此时', '此刻', '这时', '突然', '忽然', '接着', '随后', '最后', '其实', '仿佛', '似乎', '好像',
+            '觉得', '感到', '知道', '看着', '听到', '看见', '发现', '这里', '那里', '什么', '怎么', '为什么',
+            '我们', '你们', '他们', '她们', '自己', '大家', '众人', '旁白', '系统', '男人', '女人', '少年',
+            '少女', '老师', '老板', '医生', '护士', '同学', '朋友', '同事', '声音', '身影', '目光', '眼神',
+            '表情', '手指', '双手', '嘴角', '身体', '呼吸', '心跳', '空气', '房间', '卧室', '走廊', '客厅',
+            '沙发', '窗外', '门口', '片刻', '半晌', '终于', '立刻', '马上', '刚才', '现在', '已经', '还是',
+            '不会', '没有', '不是', '这个', '那个', '这样', '那样', '一边', '一面', '缓缓', '轻轻', '微微',
+            '低声', '轻声', '冷声', '笑着', '冷笑', '淡淡', '抬头', '转头', '咬唇', '嗔道', '问道', '说道',
+        ]);
+        const counts = new Map();
+        const addHit = (raw) => {
+            const nm = stripExcl(raw || '');
+            if (!nm || nm.length < 2 || nm.length > 5) return;
+            if (STOP.has(nm) || isIgnorableExtractedRole(nm, protagonistName)) return;
+            if (/^[的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出就分对成会可主发年动同工也能下过子说产种面而方后多定行学法所民得经十三之进着等部度家电力里如水化高自二理起小物现实加量都两体制机当使点从业本去把性好应开它合还因由其些然前外天政四日那社义事平形相全表间样与关各重新线内数正心反你明看原又么利比或但质气第向道命此变条只没结解问意建月公无系军很情者最立代想已通并提直题党程展五果料象员革位入常文总次品式活设及管特件长求老头基资边流路级少图山统接知较将组见计别她手角期根论运农指几九区强放决西被干做必战先回则任取据处队南给色光门即保治北造百规热领七海口东导器压志世金增争济阶油思术极交受联什认六共权收证改清己美再采转更单风切打白教速花带安场身车例真务具万每目至达走积示议声报斗完类八离华名确才科张信马节话米整空元况今集温传土许步群广石记需段研界拉林律叫且究观越织装影算低持音众书布复容儿须际商非验连断深难近矿千周委素技备半办青省列习响约支般史感劳便团往酸历市克何除消构府称太准精值号率族维划选标写存候毛亲快效斯院查江型眼王按格养易置派层片始却专状育厂京识适属圆包火住调满县局照参红细引听该铁价严]/.test(nm) && nm.length === 2 && /着|了|的|地|得|道|说|问|笑|叹|看|听|走|站|坐|躺|伸|抬|低|转|红|白/.test(nm[1])) return;
+            counts.set(nm, (counts.get(nm) || 0) + 1);
+        };
+        const patterns = [
+            /(?:^|[。\uFF01？\n\r\s])([\u4e00-\u9fff]{2,4})(?:(?:轻轻|缓缓|微微|淡淡|冷冷|轻声|低声|冷声|笑着|冷笑|咬着唇|红着脸|抬起头|转过头|抿了抿唇|叹了口气|垂下眼)?(?:说道|问道|笑道|低语|轻哼|嗔道|喊道|开口道|回应道|回答道|解释道|喃喃道|说|问|道|喊))[：:,，\s]*[“"「『]/g,
+            /(?:^|[。\uFF01？\n\r])([\u4e00-\u9fff]{2,4})[：:]\s*[“"「『]/g,
+        ];
+        for (const re of patterns) {
+            let m;
+            while ((m = re.exec(prose)) !== null) {
+                addHit(m[1]);
+            }
+        }
+        return [...counts.entries()]
+            .filter(([nm, hit]) => hit >= 1 && (prose.split(nm).length - 1) >= 2)
+            .sort((a, b) => b[1] - a[1])
+            .map(([nm]) => nm);
+    },
+
     detectFloorFeaturedCharacter(cleanProse = '') {
         const prose = String(cleanProse || '').trim();
         if (!prose) return '';
         const ctx = getSTContext();
         const bucket = getChatDesireState();
         const de = getDesireState();
+        const protagName = stripExcl(ctx?.name1 || '');
         const protagSet = new Set([
-            stripExcl(ctx?.name1 || ''),
+            protagName,
             '希恩',
             '玩家',
             '主角',
@@ -3143,6 +3713,7 @@ export const DesireEngine = {
         for (const k of Object.keys(bucket.dossiers || {})) addCand(k);
         for (const c of (de.customRoles || [])) addCand(c);
         for (const r of this.scanPresentRoles()) addCand(r);
+        for (const dSpk of this.extractThirdPartySpeakersFromProse(prose, protagName)) addCand(dSpk);
         try {
             const paletteEntries = getAllPaletteEntries();
             if (Array.isArray(paletteEntries)) {
@@ -3262,6 +3833,17 @@ export const DesireEngine = {
             }
         }
 
+        // Lewd Crest V2 auto-pleasure accumulation from floor glow cues
+        const crestState = getChatDesireState().chatCrestState;
+        if (crestState?.active && text.length > 0) {
+            let crestDelta = 0;
+            if (text.includes('明亮的紫光')) crestDelta += 20;
+            else if (text.includes('微弱的幽光')) crestDelta += 10;
+            if (crestDelta > 0) {
+                crestState.pleasure = Math.max(0, Math.min(120, Math.round((Number(crestState.pleasure) || 0) + crestDelta)));
+            }
+        }
+
         // A7 Peach Luck Dice roll if enabled
         let peachRoll = null;
         if (de.enabledSystems.A7_peach_luck_dice) {
@@ -3303,6 +3885,7 @@ export const DesireEngine = {
 
     shouldPiggybackFastChannel() {
         const de = getDesireState();
+        if (de.engineMasterEnabled === false) return false;
         return de.apiMode === 'fast_channel' && this.needsDynamicStateUpdate();
     },
 
@@ -3599,9 +4182,9 @@ export const DesireEngine = {
         const triggerText = '请针对上方 <manuscript_context> 中的 <target_floor> 直接输出闭合标签块 <vde_state_patch>...</vde_state_patch>（严禁复述原正文，不加任何前缀说明或 Markdown 代码块）：';
         const userTurn2 = useKunlun ? `${triggerText}\n${generateKunlunRollBlock(4, 16)}` : triggerText;
 
-        // Zero-config fallback: reuse SillyTavern main connection via generateQuietPrompt / generateRaw when enabled
+        // Zero-config fallback: reuse SillyTavern main connection when standalone creds are incomplete
         const ctx = getSTContext();
-        const preferMainConn = Boolean(userState.useTavernMainConnection) && (!cfgOverride?.apiKey || !apiKey);
+        const preferMainConn = Boolean(userState.useTavernMainConnection) && (!apiKey || !baseUrl || !model);
         if (preferMainConn && (typeof ctx?.generateQuietPrompt === 'function' || typeof ctx?.generateRaw === 'function')) {
             const combinedPrompt = `${systemPrompt}\n\n${userTurn1}\n\n${userTurn2}`;
             try {
@@ -3627,39 +4210,38 @@ export const DesireEngine = {
             return { ok: false, error: '未配置完整的后台 API 参数' };
         }
 
-        let fetchUrl = '';
-        const headers = { 'Content-Type': 'application/json' };
-        let body;
-        if (cfg.apiType === 'openai') {
-            const root = baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl}/v1`;
-            fetchUrl = `${root}/chat/completions`;
-            headers.Authorization = `Bearer ${apiKey}`;
-            const messages = useKunlun
-                ? [
-                    { role: 'system', content: systemPrompt },
-                    { role: 'user', content: userTurn1 },
-                    { role: 'assistant', content: KUNLUN_MANUSCRIPT_ACK },
-                    { role: 'user', content: userTurn2 },
-                ]
-                : [
-                    { role: 'system', content: systemPrompt },
-                    { role: 'user', content: `${userTurn1}\n\n${userTurn2}` },
-                ];
-            body = {
-                model,
-                messages,
-                temperature: cfg.temperature,
-                max_tokens: 4096,
-                stream: false,
-            };
-            const eff = String(userState.fastChannelReasoningEffort || 'none').trim().toLowerCase();
-            if (useKunlun && eff && eff !== 'none') {
-                body.reasoning_effort = eff;
+        const rawEffort = String(userState.fastChannelReasoningEffort || 'none').trim().toLowerCase();
+        const norm = normalizeModelAndEffort(model, rawEffort === 'none' ? '' : rawEffort, { baseUrl });
+        const buildRequest = (targetModel, targetEffort) => {
+            const headers = { 'Content-Type': 'application/json' };
+            if (cfg.apiType === 'openai') {
+                const root = baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl}/v1`;
+                headers.Authorization = `Bearer ${apiKey}`;
+                const messages = useKunlun
+                    ? [
+                        { role: 'system', content: systemPrompt },
+                        { role: 'user', content: userTurn1 },
+                        { role: 'assistant', content: KUNLUN_MANUSCRIPT_ACK },
+                        { role: 'user', content: userTurn2 },
+                    ]
+                    : [
+                        { role: 'system', content: systemPrompt },
+                        { role: 'user', content: `${userTurn1}\n\n${userTurn2}` },
+                    ];
+                const body = {
+                    model: targetModel,
+                    messages,
+                    temperature: cfg.temperature,
+                    max_tokens: 4096,
+                    stream: false,
+                };
+                if (useKunlun && targetEffort && targetEffort !== 'none') {
+                    body.reasoning_effort = targetEffort;
+                }
+                return { fetchUrl: `${root}/chat/completions`, headers, body };
             }
-        } else {
-            const modelId = model.startsWith('models/') ? model : `models/${model}`;
+            const modelId = targetModel.startsWith('models/') ? targetModel : `models/${targetModel}`;
             const root = baseUrl.replace(/\/v1beta$/i, '');
-            fetchUrl = `${root}/v1beta/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
             const contents = useKunlun
                 ? [
                     { role: 'user', parts: [{ text: userTurn1 }] },
@@ -3669,53 +4251,118 @@ export const DesireEngine = {
                 : [
                     { role: 'user', parts: [{ text: `${userTurn1}\n\n${userTurn2}` }] },
                 ];
-            body = {
-                systemInstruction: { parts: [{ text: systemPrompt }] },
-                contents,
-                generationConfig: { temperature: cfg.temperature, maxOutputTokens: 4096 },
-                safetySettings: GOOGLE_SAFETY_FULL,
+            const generationConfig = { temperature: cfg.temperature, maxOutputTokens: 4096 };
+            const thinkingCfg = buildNativeThinkingConfig(targetEffort);
+            if (thinkingCfg) generationConfig.thinkingConfig = thinkingCfg;
+            return {
+                fetchUrl: `${root}/v1beta/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`,
+                headers,
+                body: {
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    contents,
+                    generationConfig,
+                    safetySettings: GOOGLE_SAFETY_FULL,
+                },
             };
+        };
+
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const abortTimer = controller ? setTimeout(() => controller.abort(), 75000) : null;
+        if (userState.enableTopStatusPopup !== false) {
+            setTopStatusSlot('desire_state', {
+                order: 4,
+                theme: 'lilith',
+                fullText: '正在同步欲望状态',
+                mediumText: '同步欲望状态',
+                compactText: '同步状态',
+                timeoutMs: 95000,
+                onCancel: () => {
+                    try { controller?.abort(); } catch { /* ignore */ }
+                    clearTopStatusSlot('desire_state');
+                },
+            });
         }
 
-        const postWithTimeout = async (url, payloadObj, timeoutMs = 120000) => {
-            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        const postOnce = async (reqObj) => {
             try {
-                return await fetch(url, {
+                return await fetch(reqObj.fetchUrl, {
                     method: 'POST',
-                    headers,
-                    body: JSON.stringify(payloadObj),
+                    headers: reqObj.headers,
+                    body: JSON.stringify(reqObj.body),
                     ...(controller ? { signal: controller.signal } : {}),
                 });
-            } finally {
-                if (timer) clearTimeout(timer);
+            } catch (fetchErr) {
+                if (isCorsOrNetworkFetchError(fetchErr)) {
+                    const fallback = await tryTavernBackendFallback({
+                        apiType: cfg.apiType,
+                        baseUrl,
+                        apiKey,
+                        model: reqObj.body?.model || norm.model,
+                        payload: reqObj.body,
+                        signal: controller?.signal,
+                    });
+                    if (fallback.ok) {
+                        return { ok: true, status: 200, _viaFallbackText: fallback.text };
+                    }
+                }
+                throw fetchErr;
             }
         };
 
         try {
-            let resp = await postWithTimeout(fetchUrl, body, 120000);
-            if (!resp.ok && cfg.apiType === 'openai' && resp.status === 400 && body.reasoning_effort) {
-                const errTxt = await resp.text().catch(() => '');
-                if (/reasoning_effort|unknown|unrecognized|extra_forbidden/i.test(errTxt)) {
-                    const retryBody = { ...body };
-                    delete retryBody.reasoning_effort;
-                    resp = await postWithTimeout(fetchUrl, retryBody, 120000);
-                } else {
-                    return { ok: false, error: `HTTP ${resp.status}` };
+            return await enqueueProxyRequest(baseUrl, async () => {
+                let reqObj = buildRequest(norm.model, norm.effort);
+                let resp = await postOnce(reqObj);
+                if (resp?._viaFallbackText !== undefined) {
+                    const text = extractAndStripModelOutput('openai', { choices: [{ message: { content: resp._viaFallbackText } }] });
+                    const { patch } = this.extractAndStripStatePatch(text);
+                    return { ok: Boolean(patch), text, patch, viaBackendFallback: true };
                 }
-            } else if (!resp.ok && cfg.apiType === 'native' && resp.status === 400) {
-                body.safetySettings = GOOGLE_SAFETY_CORE4;
-                resp = await postWithTimeout(fetchUrl, body, 120000);
-            }
-            if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}` };
-            const data = cfg.apiType === 'openai'
-                ? await parseOpenAiStreamOrJsonResponse(resp)
-                : await resp.json();
-            const text = extractAndStripModelOutput(cfg.apiType, data);
-            const { patch } = this.extractAndStripStatePatch(text);
-            return { ok: Boolean(patch), text, patch };
+                if (!resp.ok && (resp.status === 400 || resp.status === 404)) {
+                    const errInfo = await extractUpstreamHttpError(resp);
+                    // Suffix split retry if upstream rejected a suffixed model name on non-local proxy
+                    if (!norm.wasSplit && /model.*not\s*found|unknown\s*model|invalid\s*model/i.test(errInfo.detail || '')) {
+                        const forced = normalizeModelAndEffort(model, rawEffort === 'none' ? '' : rawEffort, { forceSplit: true });
+                        if (forced.wasSplit) {
+                            reqObj = buildRequest(forced.model, forced.effort);
+                            resp = await postOnce(reqObj);
+                            if (resp?._viaFallbackText !== undefined) {
+                                const text = extractAndStripModelOutput('openai', { choices: [{ message: { content: resp._viaFallbackText } }] });
+                                const { patch } = this.extractAndStripStatePatch(text);
+                                return { ok: Boolean(patch), text, patch, viaBackendFallback: true };
+                            }
+                        }
+                    } else if (cfg.apiType === 'openai' && resp.status === 400 && reqObj.body.reasoning_effort && /reasoning_effort|unknown|unrecognized|extra_forbidden/i.test(errInfo.detail || '')) {
+                        const retryBody = { ...reqObj.body };
+                        delete retryBody.reasoning_effort;
+                        resp = await postOnce({ ...reqObj, body: retryBody });
+                    } else if (cfg.apiType === 'native' && resp.status === 400) {
+                        const retryBody = { ...reqObj.body, safetySettings: GOOGLE_SAFETY_CORE4 };
+                        if (/thinkingConfig|thinkingBudget/i.test(errInfo.detail || '') && retryBody.generationConfig?.thinkingConfig) {
+                            retryBody.generationConfig = { ...retryBody.generationConfig };
+                            delete retryBody.generationConfig.thinkingConfig;
+                        }
+                        resp = await postOnce({ ...reqObj, body: retryBody });
+                    } else {
+                        return { ok: false, error: errInfo.formatted };
+                    }
+                }
+                if (!resp.ok) {
+                    const errInfo = await extractUpstreamHttpError(resp);
+                    return { ok: false, error: errInfo.formatted };
+                }
+                const data = cfg.apiType === 'openai'
+                    ? await parseOpenAiStreamOrJsonResponse(resp)
+                    : await resp.json();
+                const text = extractAndStripModelOutput(cfg.apiType, data);
+                const { patch } = this.extractAndStripStatePatch(text);
+                return { ok: Boolean(patch), text, patch };
+            }, { signal: controller?.signal });
         } catch (err) {
             return { ok: false, error: err?.message || String(err) };
+        } finally {
+            if (abortTimer) clearTimeout(abortTimer);
+            clearTopStatusSlot('desire_state');
         }
     },
 
@@ -3792,13 +4439,18 @@ export const DesireEngine = {
 
     async onFloorGenerated(mesId, swipeId, rawProse) {
         const de = getDesireState();
+        if (de.engineMasterEnabled === false) {
+            return { mode: de.apiMode, skipped: true, reason: 'master_disabled', localRes: null, apiPatch: null };
+        }
+        const originChatKey = getCurrentDesireChatKey();
+        const originSwipeKey = String(swipeId ?? 0);
         // Capture pre-floor baseline once & restore before re-applying on re-roll/swipe so counters NEVER stack
         prepareFloorMutationBaseline(mesId, swipeId, { isFullFloorRun: true });
-        // Zero-API live status parser (Evil Woman RPG stats/options, V2.11 delta/wear, Stealth Cuckold stage/grade)
-        this.parseFloorLiveStatus(rawProse);
-        // Always run zero-API local scan (counters, dossier purity, light hotzone dev, achievements, A7 peach dice)
-        const floorSwipeKey = `${getCurrentDesireChatKey()}:${parseInt(mesId, 10)}:${String(swipeId ?? 0)}`;
+        // Step 1: Run zero-API local scan FIRST so newly featured heroine becomes activeCharName
+        const floorSwipeKey = `${originChatKey}:${parseInt(mesId, 10)}:${originSwipeKey}`;
         const localRes = this.scanProseForLocalUpdates(rawProse, '', floorSwipeKey);
+        // Step 2: Run live status parser AFTER featured character switch so Evil Woman / Stealth Cuckold / V2.11 wear writes to the active heroine
+        this.parseFloorLiveStatus(rawProse);
         commitFloorSwipeSnapshot(mesId, swipeId);
 
         if (!this.needsDynamicStateUpdate()) {
@@ -3807,6 +4459,13 @@ export const DesireEngine = {
 
         if (de.apiMode === 'companion' || de.apiMode === 'dedicated') {
             const apiRes = await this.callStandaloneStatePatchApi(rawProse);
+            // Cross-chat & cross-swipe anti-contamination write guard
+            const curChatKey = getCurrentDesireChatKey();
+            const curMsg = getSTContext()?.chat?.[parseInt(mesId, 10)];
+            const curSwipeKey = String(curMsg?.swipe_id ?? 0);
+            if (curChatKey !== originChatKey || (curMsg && curSwipeKey !== originSwipeKey)) {
+                return { mode: de.apiMode, localRes, apiPatch: null, discardedStale: true };
+            }
             if (apiRes.ok && apiRes.patch) {
                 this.applyStatePatch(mesId, swipeId, apiRes.patch);
                 return { mode: de.apiMode, localRes, apiPatch: apiRes.patch };

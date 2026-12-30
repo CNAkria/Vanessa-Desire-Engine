@@ -117,7 +117,7 @@ console.log('=== Vanessa Desire Engine v1.4.0 (Local Fast Engine & Kunlun Stitch
 
 // Gate 01: Built-in 15,677-entry worldbook & fast index purity
 await runGate(1, '内置 15,677 条词库全量分组净化（0 条池外裸奔）、UID 9400 默认关闭与去重极速索引校验', () => {
-    assert.equal(configMod.EXTENSION_VERSION, '1.4.4');
+    assert.equal(configMod.EXTENSION_VERSION, '1.4.5');
     assert.equal(registryMod.V9_DEFAULT_ENABLED_UIDS.length, 42, 'V9_DEFAULT_ENABLED_UIDS must contain strictly 42 clean BG baseline UIDs');
     assert.equal(registryMod.V9_DEFAULT_ENABLED_UIDS.includes(9400), false, 'UID 9400 brake lock must be excluded from default V9 baseline');
 
@@ -132,7 +132,7 @@ await runGate(1, '内置 15,677 条词库全量分组净化（0 条池外裸奔�
     assert.equal(ungroupedCombat.length, 0, `Expected 0 ungrouped enabled combat entries, got ${ungroupedCombat.length}`);
 
     const idxRaw = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(rootDir, 'assets', 'vde_fast_index.json.gz'))).toString('utf8'));
-    assert.equal(idxRaw.version, '1.4.3');
+    assert.equal(idxRaw.version, '1.4.5');
     assert.equal(idxRaw.totalEntries, 22769);
     assert.ok(idxRaw.sharedSecondaryTable.length <= 4500, 'Secondary regex table must be deduplicated');
     assert.ok(fs.statSync(path.join(rootDir, 'assets', 'vde_fast_index.json.gz')).size < 2 * 1024 * 1024, 'Fast index gzip must be < 2MB');

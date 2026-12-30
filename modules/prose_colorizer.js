@@ -39,7 +39,7 @@ const SKIP_SELECTOR = [
 
 const SKIP_TAG_NAMES = new Set([
     'STYLE', 'SCRIPT', 'CODE', 'PRE', 'SVG', 'TEXTAREA', 'BUTTON', 'INPUT', 'SELECT',
-    'CHOICES', '行动选项', 'NOSCRIPT', 'IFRAME',
+    'CHOICES', '行动选项', 'NOSCRIPT', 'IFRAME', 'DETAILS', 'SUMMARY',
 ]);
 
 const STANDARD_HTML_SET = new Set([

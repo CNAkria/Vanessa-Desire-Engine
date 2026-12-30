@@ -368,8 +368,10 @@ export function validateState() {
     if (!BUBBLE_LAYOUT_IDS.has(g.bubbleLayout)) {
         g.bubbleLayout = 'layout_05';
     }
-    if (!['auto', 'low', 'medium', 'high', 'none'].includes(g.reasoningEffort)) {
+    if (!['auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'none'].includes(String(g.reasoningEffort || '').toLowerCase())) {
         g.reasoningEffort = 'medium';
+    } else {
+        g.reasoningEffort = String(g.reasoningEffort).toLowerCase();
     }
     if (!['auto', 'lilith_orig', 'narrative'].includes(g.toolboxStyleMode)) {
         g.toolboxStyleMode = 'auto';
@@ -410,7 +412,7 @@ export function validateState() {
         g.fastChannelApiMode = g.fastChannelApiConfig.apiKey ? 'dedicated' : 'preset';
     }
     g.fastChannelPresetName = typeof g.fastChannelPresetName === 'string' ? g.fastChannelPresetName : '';
-    if (!['none', 'minimal', 'low', 'medium', 'high'].includes(String(g.fastChannelReasoningEffort || '').toLowerCase())) {
+    if (!['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(String(g.fastChannelReasoningEffort || '').toLowerCase())) {
         g.fastChannelReasoningEffort = 'low';
     } else {
         g.fastChannelReasoningEffort = String(g.fastChannelReasoningEffort).toLowerCase();
@@ -550,6 +552,19 @@ export function syncPanelChatHistoryForCurrentScope() {
     return panelChatHistory;
 }
 
+const CHAT_ISOLATED_DE_KEYS = new Set([
+    'dossiers',
+    'activeCharName',
+    'pinnedOuterOutfit',
+    'pinnedAccessories',
+    'persistentItems',
+    'paradoxSim',
+    'microQueue',
+    'pinnedFetishes',
+    'chatHypnoState',
+    'chatCrestState',
+]);
+
 export function saveState(updateUICallback) {
     const settings = getExtensionSettings();
     if (!settings.global) settings.global = cloneDeep(DEFAULT_GLOBAL_STATE);
@@ -563,7 +578,16 @@ export function saveState(updateUICallback) {
     for (const key of Object.keys(userState)) {
         if (key === 'chatHistory' || key === 'chatHistoryByChat' || key === 'userName') continue;
         if (GLOBAL_KEYS.has(key)) {
-            settings.global[key] = userState[key];
+            if (key === 'desireEngine' && userState.desireEngine && typeof userState.desireEngine === 'object') {
+                const persistedDe = {};
+                for (const [dk, dv] of Object.entries(userState.desireEngine)) {
+                    if (CHAT_ISOLATED_DE_KEYS.has(dk)) continue;
+                    persistedDe[dk] = dv;
+                }
+                settings.global.desireEngine = persistedDe;
+            } else {
+                settings.global[key] = userState[key];
+            }
         } else {
             settings.personaData[currentP][key] = userState[key];
         }

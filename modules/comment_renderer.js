@@ -654,9 +654,16 @@ export function healCommentForDisplay(comment, persona = null) {
         || storedAvatar.endsWith('114514.webp')
         || (storedAvatar.startsWith('data:image/svg+xml') && hasDedicatedPersonaAvatar)
         || (activePersona?.source === 'lilith' && emotion !== comment?.emotion);
-    const avatar = needsAvatarUpgrade
+    let avatar = needsAvatarUpgrade
         ? getPersonaAvatarUrl(activePersona, emotion)
         : storedAvatar;
+    // Dynamically re-resolve historical stored plugin asset URLs (e.g. stale folder name / cross-device path)
+    if (avatar && !avatar.startsWith('data:') && !avatar.startsWith('blob:')) {
+        const assetMatch = avatar.match(/(?:^|\/)(assets\/(?:sigea|lilith)\/[^?#\s]+)/i);
+        if (assetMatch && assetMatch[1]) {
+            avatar = resolveAssetUrl(assetMatch[1]);
+        }
+    }
 
     return {
         ...comment,

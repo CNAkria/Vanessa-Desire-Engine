@@ -2011,6 +2011,7 @@ div.lilith-chat-ui:hover {
     opacity: 0.22;
 }
 #page-desire.lilith-page,
+#page-fetish.lilith-page,
 #page-achievements.lilith-page,
 #page-worldbook.lilith-page {
     padding: 0;
@@ -2022,6 +2023,7 @@ div.lilith-chat-ui:hover {
     position: relative;
 }
 #page-desire.lilith-page.active,
+#page-fetish.lilith-page.active,
 #page-achievements.lilith-page.active,
 #page-worldbook.lilith-page.active {
     display: flex !important;
@@ -5648,6 +5650,7 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 /* ==================== Vanessa Desire Engine v1.2.0 Design System (.vde-*) ==================== */
 .vde-scope,
 #page-desire,
+#page-fetish,
 #page-achievements,
 #page-worldbook,
 .vde-compact-drawer {
@@ -5674,6 +5677,7 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 
 .vde-scope *,
 #page-desire *,
+#page-fetish *,
 #page-achievements *,
 #page-worldbook *,
 .vde-compact-drawer * {
@@ -5729,6 +5733,7 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 }
 
 #page-desire.vde-scope,
+#page-fetish.vde-scope,
 #page-achievements.vde-scope,
 #page-worldbook.vde-scope {
     background: var(--vde-bg-base);
@@ -6790,13 +6795,15 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     color: #fde68a;
 }
 
-.vde-hz-chip.is-active {
+.vde-hz-chip.is-active,
+.vde-hz-chip.is-on {
     border-color: var(--vde-accent-border);
     background: var(--vde-accent-soft);
     color: #ffffff;
 }
 
-.vde-hz-chip.is-active .vde-hz-chip-lv {
+.vde-hz-chip.is-active .vde-hz-chip-lv,
+.vde-hz-chip.is-on .vde-hz-chip-lv {
     color: #fecdd3;
 }
 
@@ -8404,6 +8411,12 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     gap: 10px;
 }
 
+.vde-standalone-scroll > *,
+.vde-canvas > *,
+.vde-drawer-scroll > * {
+    flex-shrink: 0;
+}
+
 /* Top Desire Preset Hero Card & Host WorldInfo Recursion Notice */
 .vde-preset-hero-card {
     background: linear-gradient(155deg, rgba(217, 70, 120, 0.11), rgba(255, 255, 255, 0.038));
@@ -8757,15 +8770,30 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
 }
 #lilith-panel-cn .vde-scope,
 #lilith-panel-cn #page-desire,
+#lilith-panel-cn #page-fetish,
 #lilith-panel-cn #page-achievements,
 #lilith-panel-cn #page-worldbook {
-    --vde-bg-base: var(--l-bg, rgba(10, 10, 14, 0.96));
-    --vde-accent: var(--l-main, #ff0055);
-    --vde-accent-soft: color-mix(in srgb, var(--l-main, #ff0055) 18%, rgba(0, 0, 0, 0.35));
-    --vde-accent-border: color-mix(in srgb, var(--l-main, #ff0055) 52%, transparent);
+    --vde-bg-base: var(--l-bg, rgba(14, 13, 18, 0.96));
+    --vde-accent: var(--l-main, #ff2a6d);
+    --vde-accent-soft: color-mix(in srgb, var(--l-main, #ff2a6d) 18%, rgba(0, 0, 0, 0.35));
+    --vde-accent-border: color-mix(in srgb, var(--l-main, #ff2a6d) 52%, transparent);
     --vde-cyan: var(--l-cyan, #00f3ff);
-    --vde-gold: var(--l-gold, #ffd700);
+    --vde-gold: var(--l-gold, #eab308);
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+}
+/* Isolate Desire Engine workspace from companion meme skin neon green (#00ff00) */
+.theme-meme #lilith-panel-cn .vde-scope,
+.theme-meme #lilith-panel-cn #page-desire,
+.theme-meme #lilith-panel-cn #page-fetish,
+.theme-meme #lilith-panel-cn #page-achievements,
+.theme-meme #lilith-panel-cn #page-worldbook,
+#lilith-panel-cn.p-meme .vde-scope {
+    --vde-bg-base: rgba(14, 13, 18, 0.96);
+    --vde-accent: #ff2a6d;
+    --vde-accent-soft: rgba(244, 63, 94, 0.16);
+    --vde-accent-border: rgba(255, 42, 109, 0.48);
+    --vde-gold: #eab308;
+    --vde-cyan: #38bdf8;
 }
 #lilith-panel-cn #page-config,
 #lilith-panel-cn #page-gacha,
@@ -8981,4 +9009,439 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
         white-space: nowrap !important;
         flex-shrink: 0 !important;
     }
+}
+
+/* ==================== v1.4.5 Master Hero Card, 7-Tab Responsive Bar, #page-fetish, Hypno/Crest, Scenes & Z-Index Guard ==================== */
+
+/* 1. 7-Tab Primary Navigation Bar (360px single-row fit, >= 36px touch target) */
+#lilith-panel-cn .lilith-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 5px;
+}
+#lilith-panel-cn .lilith-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+#lilith-panel-cn .lilith-tab.vde-primary-tab {
+    flex: 1 1 0;
+}
+@media (max-width: 420px) {
+    #lilith-panel-cn .lilith-tabs {
+        gap: 2px;
+        padding: 3px 4px;
+    }
+    #lilith-panel-cn .lilith-tab,
+    #lilith-panel-cn .lilith-tab.vde-primary-tab {
+        flex: 1 1 0;
+        font-size: 11px;
+        padding: 7px 1px;
+        min-height: 36px;
+        letter-spacing: 0;
+    }
+}
+
+/* 2. Panel Open Overlay Avoidance: top status dock & floating bubble never obscure panel close X or 7 tabs */
+body.vde-panel-open #luker-top-status-dock {
+    z-index: 99990 !important;
+    opacity: 0.45;
+}
+body.vde-panel-open #lilith-bubble-cn.sw-anchor-topbar {
+    z-index: 99990 !important;
+}
+body.vde-panel-open #lilith-bubble-cn.sw-anchor-panel.pos-bottom {
+    top: auto !important;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+/* 3. Scoped Soft-Keyboard / Expanded Theater Chat History Relief (preserves default min-height: 180px) */
+#page-chat:has(.sw-theater-bar.expanded) #lilith-chat-history {
+    min-height: 0;
+}
+@media (max-height: 540px) {
+    #lilith-chat-history {
+        min-height: 0;
+    }
+}
+
+/* 4. Master Toggle Top Hero Card (above Desire Preset Layer 1) */
+.vde-master-hero-card {
+    background: rgba(244, 63, 94, 0.08);
+    border: 1px solid rgba(255, 42, 109, 0.34);
+    padding: 11px 12px;
+}
+.vde-master-hero-card.is-off {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+.vde-master-hero-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.vde-master-hero-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.vde-master-hero-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(248, 250, 252, 0.95);
+    line-height: 1.35;
+}
+.vde-master-hero-sub {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: rgba(203, 213, 225, 0.72);
+    overflow-wrap: anywhere;
+}
+.vde-master-hero-card.is-off .vde-master-hero-sub {
+    color: #fca5a5;
+}
+.vde-switch.vde-switch-lg {
+    width: 46px;
+    height: 26px;
+    flex-shrink: 0;
+}
+.vde-switch.vde-switch-lg::after {
+    width: 20px;
+    height: 20px;
+}
+.vde-switch.vde-switch-lg.is-on::after {
+    transform: translateX(20px);
+}
+
+/* 5. Stealth Cuckold Spoiler Overlay Hint */
+.vde-spoiler-overlay-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: rgba(248, 250, 252, 0.85);
+    background: rgba(14, 13, 18, 0.42);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    text-align: center;
+    padding: 4px 8px;
+    pointer-events: none;
+}
+
+/* 6. Outfit Dual-Slot Search Action Column */
+.vde-outfit-dual-ops {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+/* 7. Standalone Primary Page: 性癖 (#page-fetish) */
+#page-fetish .vde-standalone-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 10px 18px 10px;
+    overflow-y: auto;
+    flex: 1 1 0%;
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
+}
+.vde-fetish-ctrl-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.vde-fetish-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.vde-fetish-top-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.vde-fetish-top-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(248, 250, 252, 0.95);
+}
+.vde-fetish-top-stats {
+    font-size: 11px;
+    color: rgba(203, 213, 225, 0.68);
+    margin-top: 1px;
+}
+.vde-fetish-pin-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: rgba(234, 179, 8, 0.12);
+    border: 1px solid rgba(234, 179, 8, 0.3);
+}
+.vde-fetish-pin-lbl {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #fde047;
+}
+.vde-fetish-pin-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.vde-fetish-pin-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: rgba(234, 179, 8, 0.18);
+    color: #fde047;
+    border: 1px solid rgba(234, 179, 8, 0.38);
+}
+.vde-fetish-pin-pill button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #fef08a;
+    cursor: pointer;
+    font-size: 12px;
+    padding: 0 2px;
+    line-height: 1;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+.vde-fetish-vol-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 5px;
+    overflow-x: auto;
+    padding: 2px 1px 4px 1px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+.vde-fetish-vol-strip::-webkit-scrollbar {
+    display: none;
+}
+.vde-fetish-vol-strip .vde-mini-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 30px;
+    padding: 4px 9px;
+}
+.vde-fetish-vol-strip .vde-mini-chip.is-guard:not(.is-on) {
+    border-color: rgba(244, 63, 94, 0.28);
+    color: rgba(253, 164, 175, 0.85);
+}
+.vde-fetish-vol-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 11px;
+    background: rgba(244, 63, 94, 0.08);
+    border: 1px solid rgba(244, 63, 94, 0.25);
+}
+.vde-fetish-list-head,
+.vde-fetish-pager-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: rgba(148, 163, 184, 0.72);
+    padding: 0 2px;
+}
+.vde-fetish-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.vde-fetish-row {
+    border-radius: 9px;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: border-color var(--vde-ease), background-color var(--vde-ease);
+}
+.vde-fetish-row.is-pinned {
+    border-color: rgba(234, 179, 8, 0.36);
+}
+.vde-fetish-row.is-open {
+    background: rgba(244, 63, 94, 0.08);
+    border-color: rgba(255, 42, 109, 0.35);
+}
+.vde-fetish-row-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+.vde-fetish-main {
+    flex: 1 1 72%;
+    min-width: 0;
+    cursor: pointer;
+}
+.vde-fetish-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.vde-fetish-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(248, 250, 252, 0.95);
+    overflow-wrap: anywhere;
+}
+.vde-fetish-summary {
+    margin-top: 3px;
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: rgba(203, 213, 225, 0.68);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.vde-fetish-ops {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding-top: 2px;
+}
+.vde-fetish-pin-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: rgba(203, 213, 225, 0.8);
+    border-radius: 999px;
+    padding: 4px 8px;
+    min-height: 28px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+.vde-fetish-pin-btn.is-on {
+    background: rgba(234, 179, 8, 0.18);
+    border-color: rgba(234, 179, 8, 0.48);
+    color: #fde047;
+}
+.vde-fetish-reader {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.vde-fetish-keys {
+    font-size: 10.5px;
+    color: rgba(148, 163, 184, 0.72);
+    overflow-wrap: anywhere;
+}
+.vde-fetish-body {
+    font-size: 12px;
+    line-height: 1.62;
+    color: rgba(248, 250, 252, 0.92);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: rgba(14, 13, 18, 0.55);
+    border-radius: 7px;
+    padding: 9px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* 8. Hypnotism V2, Lewd Crest V2 & 634-Scene Library Cards */
+.vde-hc-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.vde-hc-rule-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 4px 0;
+}
+.vde-hc-rule-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    font-size: 11px;
+    color: rgba(248, 250, 252, 0.9);
+    overflow-wrap: anywhere;
+}
+.vde-scene-row {
+    display: flex;
+    align-items: stretch;
+    gap: 5px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 6px 8px;
+}
+.vde-scene-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding: 0;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+.vde-skeleton-box {
+    text-align: center;
+    padding: 18px 12px;
+    color: rgba(203, 213, 225, 0.72);
+    font-size: 12px;
+}
+
+/* Global touch safety & overflow wrap inside Desire scope */
+.vde-scope button {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+.vde-scope .vde-uid-title,
+.vde-scope .vde-uid-desc,
+.vde-scope .vde-hint-line,
+.vde-scope .vde-qr-title {
+    overflow-wrap: anywhere;
 }
