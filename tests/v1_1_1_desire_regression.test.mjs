@@ -293,7 +293,7 @@ await runGate(2, '全手写模块 UI 文案零感叹号、零年龄说教词、�
         }
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '1.4.6');
+    assert.equal(manifest.version, '1.4.7');
     assert.equal(manifest.display_name, '🦋 梵妮莎的欲望引擎');
     assert.equal(manifest.homePage, 'https://github.com/CNAkria/Vanessa-Desire-Engine');
 });
@@ -347,8 +347,9 @@ await runGate(4, '底栏 4 胶囊 (选项/着色/数据/欲望)、双端同序 7
     de.uiState.expandedCards = {};
 
     const pane = drawerMod.renderDesireDrawerPane({ showToast() {}, dock: dockMod.OptionDock });
-    assert.ok(pane.innerHTML.includes('data-vde-act="expand-to-panel"'), 'Dock header must include expand-to-panel button');
-    assert.ok(pane.innerHTML.includes('data-vde-act="open-worldbook-page"'), 'Dock header must include worldbook quick button');
+    assert.equal(pane.innerHTML.includes('vde-dock-quick-icons'), false, 'Dock header must NOT render vde-dock-quick-icons');
+    assert.equal(pane.innerHTML.includes('open-worldbook-page'), false, 'Dock header must NOT render open-worldbook-page button');
+    assert.equal(pane.innerHTML.includes('expand-to-panel'), false, 'Dock header must NOT render expand-to-panel button');
     assert.ok(pane.innerHTML.includes('恶女双边 RPG 战斗状态栏'), 'A1 RPG status card must render');
     assert.ok(pane.innerHTML.includes('A5 生理周期与受孕检定卡'), 'A5 fertility status card must render');
     assert.ok(pane.innerHTML.includes('渐进堕落调教阶段锁与六象限矩阵'), 'A8 corruption status card must render');

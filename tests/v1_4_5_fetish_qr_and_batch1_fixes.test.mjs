@@ -361,8 +361,8 @@ await runGate(1, '预设上方总开关独立置顶 + 关闭后全链路零漏�
 
     uiMod.UIManager.syncDrawerSummaryPill();
     assert.equal(mockDrawerPill.classList.contains('is-paused'), true);
-    assert.equal(mockDrawerPill.textContent, '已暂停 · v1.4.6');
-    assert.equal(fetishMod.FETISH_INDEX_VERSION, '1.4.6');
+    assert.equal(mockDrawerPill.textContent, '已暂停 · v1.4.7');
+    assert.equal(fetishMod.FETISH_INDEX_VERSION, '1.4.7');
 
     // Restore master ON
     engineMod.DesireEngine.setEngineMasterEnabled(true);
@@ -477,7 +477,7 @@ await runGate(2, '一级栏目性癖 (#page-fetish) + 3,074 条 1:1 非随机性
 
     // 2f-3 (v1.4.6 Fix 4): 0 Python dict shells across all 3,074 fetish entries + clean bullet expansion
     const fetishGzRaw = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(rootDir, 'assets', 'vde_fetish_encyclopedia.json.gz'))).toString('utf8'));
-    assert.equal(fetishGzRaw.version, '1.4.6');
+    assert.equal(fetishGzRaw.version, '1.4.7');
     assert.equal(fetishGzRaw.totalEntries, 3074);
     assert.equal(fetishGzRaw.defaultOnCount, 2771);
     assert.equal((fetishGzRaw.eroticContextSecondary || []).includes('性癖'), false, "Bare '性癖' must be absent from eroticContextSecondary");
@@ -1062,6 +1062,206 @@ await runGate(6, '本地 127.0.0.1:18080 反代 5 项兼容 + top_status_bus v2 
     );
     const leiaDossier = engineMod.ensureCharacterDossier('莱娅');
     assert.equal(leiaDossier.wear.outer, '丝绸睡裙', 'parseFloorLiveStatus must record wear onto newly focused character 莱娅');
+});
+
+// ==================== Gate 07 (v1.4.7 UX & 3-Layer Swipe Touch Isolation) ====================
+await runGate(7, 'v1.4.7 楼层抽屉移除 📖/⤢ + 楼层抽屉/#qr--bar/第三方横滑条防误触 swipe 隔离 + .mes_text 正文划楼层放行', async () => {
+    // 7a. Floor dock workspace header MUST NOT render vde-dock-quick-icons / open-worldbook-page / expand-to-panel / 📖 / ⤢
+    const dockHtml = workspaceMod.renderDesireWorkspaceHtml('dock');
+    assert.ok(dockHtml.includes('vde-subnav-track'), 'Dock header must keep .vde-subnav-track occupying full row');
+    assert.equal(dockHtml.includes('vde-dock-quick-icons'), false, 'Dock header must remove .vde-dock-quick-icons');
+    assert.equal(dockHtml.includes('open-worldbook-page'), false, 'Dock header must remove open-worldbook-page button');
+    assert.equal(dockHtml.includes('expand-to-panel'), false, 'Dock header must remove expand-to-panel button');
+    assert.equal(dockHtml.includes('⤢'), false, 'Dock header must remove ⤢ icon');
+
+    // Verify CSS cleanup + Layer 3 horizontal touch-action & overscroll-behavior-x lock
+    const css = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+    assert.equal(css.includes('.vde-dock-quick-icons'), false, 'style.css must clean up unused .vde-dock-quick-icons');
+    assert.equal(css.includes('.vde-dock-expand-btn'), false, 'style.css must clean up unused .vde-dock-expand-btn');
+    for (const sel of ['.vde-subnav-track', '.vde-qr-cat-rail', '.vde-dock-anchor-bar', '.vde-fetish-vol-strip', '.sw-vc-tabs', '#qr--bar']) {
+        assert.ok(css.includes(sel), `style.css must retain/lock horizontal rail selector: ${sel}`);
+    }
+    assert.ok(css.includes('touch-action: pan-x pan-y;') && css.includes('overscroll-behavior-x: contain;'), 'style.css must apply touch-action: pan-x pan-y & overscroll-behavior-x: contain');
+
+    // 7b. Verify Layer 1 direct container swipe-ignore attribute & listeners in option_dock.js source
+    const dockSrc = fs.readFileSync(path.join(rootDir, 'modules', 'option_dock.js'), 'utf8');
+    assert.ok(dockSrc.includes("container.setAttribute('data-swipe-ignore', 'true')"), 'OptionDock must stamp data-swipe-ignore="true" on container');
+    assert.ok(dockSrc.includes('isolateDockTouch') && dockSrc.includes('blockDockSwipe'), 'OptionDock must bind passive touch & swipe isolation listeners');
+
+    // 7c. Full 2-phase DOM capture/bubble propagation test for Layer 1 + Layer 2 (positive guards vs negative .mes_text control)
+    const eventsMod = await import('../modules/events.js');
+    assert.equal(typeof eventsMod.isSwipeGuardedTarget, 'function');
+    assert.equal(typeof eventsMod.installSwipeIsolationGuards, 'function');
+
+    class TouchDomNode {
+        constructor(tagName, { id = '', classes = [], attrs = {}, scrollWidth = 100, clientWidth = 100, style = {} } = {}) {
+            this.nodeType = 1;
+            this.tagName = tagName.toUpperCase();
+            this.id = id;
+            this.parentElement = null;
+            this.parentNode = null;
+            this.children = [];
+            this.attrs = new Map(Object.entries(attrs));
+            this.classSet = new Set(classes);
+            this.classList = {
+                contains: (c) => this.classSet.has(c),
+                add: (...cs) => cs.forEach(c => this.classSet.add(c)),
+            };
+            this.scrollWidth = scrollWidth;
+            this.clientWidth = clientWidth;
+            this.style = { ...style };
+            this._listeners = [];
+        }
+        append(child) {
+            child.parentElement = this;
+            child.parentNode = this;
+            this.children.push(child);
+            return child;
+        }
+        getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+        setAttribute(k, v) { this.attrs.set(k, String(v)); }
+        addEventListener(type, fn, opts = false) {
+            const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+            this._listeners.push({ type, fn, capture });
+        }
+        removeEventListener(type, fn, opts = false) {
+            const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+            this._listeners = this._listeners.filter(l => !(l.type === type && l.fn === fn && l.capture === capture));
+        }
+    }
+
+    const dispatchTwoPhase = (docRoot, target, type) => {
+        const chain = [];
+        let cur = target;
+        while (cur) { chain.push(cur); cur = cur.parentElement; }
+        const pathTopDown = chain.reverse();
+        const evt = {
+            type,
+            target,
+            defaultPrevented: false,
+            _stopped: false,
+            _immediateStopped: false,
+            preventDefault() { this.defaultPrevented = true; },
+            stopPropagation() { this._stopped = true; },
+            stopImmediatePropagation() { this._stopped = true; this._immediateStopped = true; },
+        };
+        // Capture phase (top-down excluding target, then target capture listeners)
+        for (const node of pathTopDown) {
+            const list = node._listeners.filter(l => l.type === type && l.capture);
+            for (const l of list) {
+                l.fn(evt);
+                if (evt._immediateStopped) return evt;
+            }
+            if (evt._stopped) return evt;
+        }
+        // Bubble phase (bottom-up from target to docRoot)
+        for (let i = pathTopDown.length - 1; i >= 0; i--) {
+            const node = pathTopDown[i];
+            const list = node._listeners.filter(l => l.type === type && !l.capture);
+            for (const l of list) {
+                l.fn(evt);
+                if (evt._immediateStopped) return evt;
+            }
+            if (evt._stopped) return evt;
+        }
+        return evt;
+    };
+
+    const doc = new TouchDomNode('document');
+    const htmlEl = doc.append(new TouchDomNode('html'));
+    const bodyEl = htmlEl.append(new TouchDomNode('body'));
+    const sheldEl = bodyEl.append(new TouchDomNode('div', { id: 'sheld' }));
+    const chatEl = sheldEl.append(new TouchDomNode('div', { id: 'chat' }));
+    const mesEl = chatEl.append(new TouchDomNode('div', { classes: ['mes'] }));
+
+    // Negative control: normal novel prose paragraph inside .mes_text
+    const mesTextEl = mesEl.append(new TouchDomNode('div', { classes: ['mes_text'] }));
+    const proseP = mesTextEl.append(new TouchDomNode('p'));
+
+    // Positive 1: floor dock inside .mes
+    const dockContainer = mesEl.append(new TouchDomNode('div', { attrs: { 'data-sw-void-core': '1', 'data-swipe-ignore': 'true' } }));
+    const dockRail = dockContainer.append(new TouchDomNode('div', { classes: ['vde-subnav-track'], scrollWidth: 520, clientWidth: 320, style: { overflowX: 'auto' } }));
+    const dockBtn = dockRail.append(new TouchDomNode('button'));
+    // Simulate Layer 1 bubble touch isolation attached by OptionDock
+    for (const tEvt of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+        dockContainer.addEventListener(tEvt, (e) => {
+            if (e.target && e.target.getAttribute('data-swipe-ignore') !== 'true') e.target.setAttribute('data-swipe-ignore', 'true');
+            e.stopPropagation();
+        }, { passive: true });
+    }
+
+    // Positive 2: native ST #qr--bar
+    const qrBar = sheldEl.append(new TouchDomNode('div', { id: 'qr--bar', classes: ['qr--bar'] }));
+    const qrBtns = qrBar.append(new TouchDomNode('div', { classes: ['qr--buttons'], scrollWidth: 700, clientWidth: 340, style: { overflowX: 'auto' } }));
+    const qrBtn = qrBtns.append(new TouchDomNode('button', { classes: ['qr--button'] }));
+
+    // Positive 3: third-party unknown horizontal scroll plugin bar inside .mes
+    const thirdPartyBar = mesEl.append(new TouchDomNode('div', { classes: ['ext-custom-scroll-bar'], scrollWidth: 640, clientWidth: 300, style: { overflowX: 'auto' } }));
+    const thirdPartyBtn = thirdPartyBar.append(new TouchDomNode('button'));
+
+    // Install Layer 2 global capture guards on `doc`
+    const uninstall = eventsMod.installSwipeIsolationGuards(doc);
+
+    let stSwipedLeftCount = 0;
+    let mesTouchMoveCount = 0;
+    let sheldTouchMoveCount = 0;
+    let qrClickCount = 0;
+    doc.addEventListener('swiped-left', () => { stSwipedLeftCount += 1; }, false);
+    mesEl.addEventListener('touchmove', () => { mesTouchMoveCount += 1; }, false);
+    sheldEl.addEventListener('touchmove', () => { sheldTouchMoveCount += 1; }, false);
+    qrBtn.addEventListener('click', () => { qrClickCount += 1; }, false);
+
+    try {
+        // Guard checks
+        assert.equal(eventsMod.isSwipeGuardedTarget(dockBtn), true, 'Floor dock button must be swipe-guarded');
+        assert.equal(eventsMod.isSwipeGuardedTarget(qrBtn), true, 'Native #qr--bar button must be swipe-guarded');
+        assert.equal(eventsMod.isSwipeGuardedTarget(thirdPartyBtn), true, 'Third-party overflow-x:auto horizontal bar must be swipe-guarded');
+        assert.equal(eventsMod.isSwipeGuardedTarget(proseP), false, 'Normal .mes_text prose paragraph MUST NOT be swipe-guarded');
+
+        // Positive 1: floor dock touchstart -> touchmove -> touchend -> swiped-left
+        const dockTs = dispatchTwoPhase(doc, dockBtn, 'touchstart');
+        assert.equal(dockTs.defaultPrevented, false, 'touchstart on floor dock must NOT call preventDefault');
+        assert.equal(dockBtn.getAttribute('data-swipe-ignore'), 'true', 'touchstart on floor dock must stamp data-swipe-ignore="true"');
+        dispatchTwoPhase(doc, dockBtn, 'touchmove');
+        assert.equal(mesTouchMoveCount, 0, 'touchmove inside floor dock must NOT bubble to parent .mes');
+        dispatchTwoPhase(doc, dockBtn, 'touchend');
+        const dockSw = dispatchTwoPhase(doc, dockBtn, 'swiped-left');
+        assert.equal(dockSw.defaultPrevented, true, 'swiped-left from floor dock must be blocked');
+        assert.equal(stSwipedLeftCount, 0, 'SillyTavern document swiped-left MUST NOT fire from floor dock');
+
+        // Positive 2: native #qr--bar touchstart -> touchmove -> touchend -> swiped-left + click intact
+        dispatchTwoPhase(doc, qrBtn, 'touchstart');
+        assert.equal(qrBtn.getAttribute('data-swipe-ignore'), 'true', 'touchstart on #qr--bar must stamp data-swipe-ignore="true"');
+        dispatchTwoPhase(doc, qrBtn, 'touchmove');
+        assert.equal(sheldTouchMoveCount, 0, 'touchmove inside #qr--bar must NOT bubble to #sheld');
+        dispatchTwoPhase(doc, qrBtn, 'touchend');
+        dispatchTwoPhase(doc, qrBtn, 'swiped-left');
+        assert.equal(stSwipedLeftCount, 0, 'SillyTavern document swiped-left MUST NOT fire from #qr--bar');
+        dispatchTwoPhase(doc, qrBtn, 'click');
+        assert.equal(qrClickCount, 1, 'Normal click on #qr--bar button must remain 100% functional');
+
+        // Positive 3: third-party horizontal bar touchstart -> touchmove -> touchend -> swiped-left
+        dispatchTwoPhase(doc, thirdPartyBtn, 'touchstart');
+        assert.equal(thirdPartyBtn.getAttribute('data-swipe-ignore'), 'true', 'touchstart on third-party horizontal bar must stamp data-swipe-ignore="true"');
+        dispatchTwoPhase(doc, thirdPartyBtn, 'touchmove');
+        assert.equal(mesTouchMoveCount, 0, 'touchmove inside third-party horizontal bar must NOT bubble to .mes');
+        dispatchTwoPhase(doc, thirdPartyBtn, 'touchend');
+        dispatchTwoPhase(doc, thirdPartyBtn, 'swiped-left');
+        assert.equal(stSwipedLeftCount, 0, 'SillyTavern document swiped-left MUST NOT fire from third-party horizontal bar');
+
+        // Negative Control: normal prose inside .mes_text MUST pass through cleanly!
+        dispatchTwoPhase(doc, proseP, 'touchstart');
+        assert.equal(proseP.getAttribute('data-swipe-ignore'), null, 'Normal prose in .mes_text must NOT be stamped with data-swipe-ignore');
+        dispatchTwoPhase(doc, proseP, 'touchmove');
+        assert.equal(mesTouchMoveCount, 1, 'touchmove on .mes_text prose must bubble normally to .mes');
+        dispatchTwoPhase(doc, proseP, 'touchend');
+        const proseSw = dispatchTwoPhase(doc, proseP, 'swiped-left');
+        assert.equal(proseSw.defaultPrevented, false, 'swiped-left on .mes_text prose must NOT be prevented');
+        assert.equal(stSwipedLeftCount, 1, 'SillyTavern document swiped-left MUST fire normally on .mes_text prose');
+    } finally {
+        uninstall();
+    }
+    assert.equal(doc._listeners.filter(l => l.capture).length, 0, 'uninstallSwipeIsolationGuards must cleanly remove all capture listeners');
 });
 
 const failed = results.filter(r => !r.ok);

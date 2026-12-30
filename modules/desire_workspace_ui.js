@@ -197,11 +197,11 @@ export async function ensureQrScenesLoaded({ force = false } = {}) {
     if (qrScenesCache && !force) return qrScenesCache;
     if (qrScenesPromise && !force) return qrScenesPromise;
     qrScenesPromise = (async () => {
-        let href = `${QR_SCENES_FALLBACK_URL}?v=1.4.6`;
+        let href = `${QR_SCENES_FALLBACK_URL}?v=1.4.7`;
         try {
             if (import.meta && import.meta.url) {
                 const u = new URL('../assets/vde_qr_scenes.json.gz', import.meta.url);
-                u.searchParams.set('v', '1.4.6');
+                u.searchParams.set('v', '1.4.7');
                 href = u.href;
             }
         } catch { /* fallback */ }
@@ -2937,12 +2937,6 @@ export function renderDesireWorkspaceHtml(hostMode = 'panel') {
                     <button type="button" class="vde-subtab${activeTab === t.id ? ' is-active' : ''}" role="tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" data-vde-act="set-subtab" data-val="${t.id}">${esc(t.label)}</button>
                 `).join('')}
             </div>
-            ${isDock ? `
-                <div class="vde-dock-quick-icons">
-                    <button type="button" class="vde-dock-expand-btn" data-vde-act="open-worldbook-page" title="打开独立词库目录" aria-label="打开独立词库目录">📖</button>
-                    <button type="button" class="vde-dock-expand-btn" data-vde-act="expand-to-panel" title="在大面板中打开欲望引擎" aria-label="在大面板中打开欲望引擎">⤢</button>
-                </div>
-            ` : ''}
         </div>
     `;
 
@@ -3542,12 +3536,12 @@ export const DesireWorkspace = {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.6.json';
+                    a.download = '梵妮莎的欲望引擎_净化版_v1.4.7.json';
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 4000);
-                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.6.json', showToast);
+                    this.showLocalToast(root, '已触发下载：梵妮莎的欲望引擎_净化版_v1.4.7.json', showToast);
                 } catch (err) {
                     this.showLocalToast(root, `浏览器导出受限：${err?.message || '未知错误'}`, showToast);
                 }
@@ -4377,12 +4371,12 @@ export const DesireWorkspace = {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = '梵妮莎性癖百科_3074条_v1.4.6.json';
+                    a.download = '梵妮莎性癖百科_3074条_v1.4.7.json';
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 4000);
-                    this.showLocalToast(root, '已触发下载：梵妮莎性癖百科_3074条_v1.4.6.json', showToast);
+                    this.showLocalToast(root, '已触发下载：梵妮莎性癖百科_3074条_v1.4.7.json', showToast);
                 } catch (err) {
                     this.showLocalToast(root, `导出受限：${err?.message || '未知错误'}`, showToast);
                 }

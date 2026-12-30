@@ -21,7 +21,7 @@ import {
 } from './desire_local_scanner.js';
 
 export const BUILTIN_WORLDBOOK_NAME = V10_4_META.builtinBookName || '梵妮莎的欲望引擎_内置主世界书';
-export const BUILTIN_VERSION_TAG = '1.4.6';
+export const BUILTIN_VERSION_TAG = '1.4.7';
 export const BUILTIN_MIN_ENTRIES = 22500;
 const BUILTIN_FALLBACK_GZ_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vanessa_builtin_worldbook_v1_1.json.gz';
 

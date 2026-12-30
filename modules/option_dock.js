@@ -524,12 +524,36 @@ export const OptionDock = {
         container.className = `acu-embedded-options-container sw-void-core-dock sw-v4-dock lilith-embedded-dash dash-style-${styleMode} notranslate${isCollapsed ? ' is-collapsed' : ''}${isBusy ? ' is-busy' : ''}`;
         container.setAttribute('translate', 'no');
         container.setAttribute('data-sw-void-core', '1');
+        container.setAttribute('data-swipe-ignore', 'true');
         container.setAttribute('data-sw-dock-sig', sig);
         container.setAttribute('data-mes-id', String(latest.mesId));
         container.setAttribute('data-active-tab', activeTab);
         container.setAttribute('data-tab-count', String(visibleTabs.length));
         container.setAttribute('data-busy-effect', busyEffect);
         container.setAttribute('style', 'margin-top: 8px; width: 100%; clear: both;');
+
+        // Layer 1 touch/swipe isolation on floor dock container:
+        // preserve native 60fps scroll & click synthesis (NEVER call preventDefault on touch events),
+        // stamp data-swipe-ignore="true" for swiped-events.min.js and stop propagation to parent .mes.
+        const isolateDockTouch = (e) => {
+            const rawTarget = e?.target;
+            const targetEl = rawTarget?.nodeType === 3 ? rawTarget.parentElement : rawTarget;
+            if (targetEl && typeof targetEl.setAttribute === 'function' && targetEl.getAttribute?.('data-swipe-ignore') !== 'true') {
+                targetEl.setAttribute('data-swipe-ignore', 'true');
+            }
+            e?.stopPropagation?.();
+        };
+        for (const tEvt of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+            container.addEventListener(tEvt, isolateDockTouch, { passive: true });
+        }
+        const blockDockSwipe = (e) => {
+            e?.preventDefault?.();
+            e?.stopPropagation?.();
+            e?.stopImmediatePropagation?.();
+        };
+        for (const swEvt of ['swiped-left', 'swiped-right', 'swipeleft', 'swiperight']) {
+            container.addEventListener(swEvt, blockDockSwipe);
+        }
 
         // Left-to-right top neon thinking light sweep (visible only during .is-busy)
         const topSweep = document.createElement('div');

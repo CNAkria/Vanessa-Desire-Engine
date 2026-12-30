@@ -1,11 +1,11 @@
-// modules/desire_fetish_engine.js — Vanessa Desire Engine v1.4.6
+// modules/desire_fetish_engine.js — Vanessa Desire Engine v1.4.7
 // 1:1 Deterministic Non-Random Fetish Encyclopedia Engine (3,074 entries across 26 A~Z volumes).
 // Zero Math.random(): pinned entries 100% injected; keyword-triggered entries deterministically injected
 // with erotic-context secondary gate & self-contained "性癖..." tag bypass; <3ms 2-char inverted index scan.
 
 import { expandLocalPromptMacros } from './local_proxy_adapter.js';
 
-export const FETISH_INDEX_VERSION = '1.4.6';
+export const FETISH_INDEX_VERSION = '1.4.7';
 const FETISH_FALLBACK_URL = '/scripts/extensions/third-party/Vanessa-Desire-Engine/assets/vde_fetish_encyclopedia.json.gz';
 
 let fetishCompiled = null;

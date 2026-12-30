@@ -4,8 +4,8 @@
   "js": "index.js",
   "css": "style.css",
   "author": "CNAkria",
-  "version": "1.4.6",
-  "description": "梵妮莎的欲望引擎 v1.4.6：清理快捷回复全库 STScript 尾巴与残缺宏并修复贞操锁目标变量；本地反代模型后缀默认保真并支持 400/404/503 无渠道双向拆后缀重试；性癖百科隔离自闭环触发并 100% 展开全部 Python 字典外壳；保留 3,074 条确定性性癖百科（常规 22 卷 2,771 条默认开启）与 22,769 条极速本地词库",
+  "version": "1.4.7",
+  "description": "梵妮莎的欲望引擎 v1.4.7：移除楼层抽屉顶部多余的 📖 与 ⤢ 图标释放横向空间；实装楼层抽屉、酒馆原生 #qr--bar 与第三方横滑插件条三层防误触 swipe 触控隔离（不误伤 .mes_text 正文左右划楼层）；保留 3,074 条确定性性癖百科与 22,769 条极速本地词库",
   "auto_update": true,
   "homePage": "https://github.com/CNAkria/Vanessa-Desire-Engine"
 }

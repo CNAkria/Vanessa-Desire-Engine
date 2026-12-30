@@ -5774,6 +5774,8 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     gap: 3px;
     overflow-x: auto;
     scrollbar-width: none;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
 }
 
 .vde-subnav-track::-webkit-scrollbar {
@@ -5797,13 +5799,6 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     transition: background-color var(--vde-ease), color var(--vde-ease), border-color var(--vde-ease);
 }
 
-.vde-dock-quick-icons {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    flex-shrink: 0;
-}
-
 .vde-subtab:hover {
     color: var(--vde-text-primary);
     background: var(--vde-bg-surface);
@@ -5813,32 +5808,6 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     color: #ffffff;
     background: var(--vde-accent-soft);
     border-color: var(--vde-accent-border);
-}
-
-.vde-dock-expand-btn {
-    appearance: none;
-    flex-shrink: 0;
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
-    border: var(--vde-border-subtle);
-    background: var(--vde-bg-surface);
-    color: var(--vde-text-secondary);
-    font-size: 12px;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    user-select: none;
-    -webkit-touch-callout: none;
-    transition: background-color var(--vde-ease), color var(--vde-ease), border-color var(--vde-ease);
-}
-
-.vde-dock-expand-btn:hover {
-    color: #ffffff;
-    border-color: var(--vde-accent-border);
-    background: var(--vde-accent-soft);
 }
 
 /* Panel Workspace Body: 58px Left Rail + Single-Scroll Right Canvas */
@@ -5941,6 +5910,8 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     flex-wrap: wrap;
     gap: 5px;
     padding-bottom: 2px;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
 }
 
 /* Clean Surface Section Cards (Luminance Separation, Zero Heavy Box Nesting) */
@@ -7952,6 +7923,8 @@ div.lilith-chat-ui.sw-layout-20.sw-av-side-right {
     scrollbar-width: none;
     gap: 5px;
     padding: 2px 0;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
 }
 
 .vde-qr-cat-rail::-webkit-scrollbar {
@@ -9239,6 +9212,17 @@ body.vde-panel-open #lilith-bubble-cn.sw-anchor-panel.pos-bottom {
     padding: 2px 1px 4px 1px;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
+}
+
+/* Layer 3 CSS horizontal touch isolation for dock tabs & SillyTavern #qr--bar */
+.sw-vc-tabs,
+.sw-vc-tab-bar,
+#qr--bar,
+#qr--bar .qr--buttons {
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
 }
 .vde-fetish-vol-strip::-webkit-scrollbar {
     display: none;
